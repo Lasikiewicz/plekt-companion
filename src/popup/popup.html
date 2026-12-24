@@ -2,11 +2,36 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Plekt Companion</title>
     <link rel="stylesheet" href="../page.css" />
+    <script type="module" src="popup.js"></script>
   </head>
   <body class="popup">
-    <h1>Plekt Companion</h1>
-    <p>This is a development build. It does not connect to Plekt yet.</p>
+    <header>
+      <h1 class="brand">
+        <picture>
+          <source srcset="../icons/logo-dark.png" media="(prefers-color-scheme: dark)" />
+          <img src="../icons/logo-light.png" alt="Plekt" width="148" height="24" />
+        </picture>
+        <span>Companion</span>
+      </h1>
+    </header>
+    <section class="card status" aria-label="Status">
+      <span id="tone" class="dot" aria-hidden="true"></span>
+      <div class="grow" role="status">
+        <p id="headline" class="title"></p>
+        <p id="detail" class="muted"></p>
+      </div>
+    </section>
+    <a id="reviewRow" class="card review" target="_blank" rel="noreferrer" hidden>
+      <span class="dot" data-tone="warn" aria-hidden="true"></span>
+      <span class="grow"><b id="review"></b><span class="muted">Titles or dates Plekt is not sure about</span></span>
+      <span class="go">Review</span>
+    </a>
+    <div class="actions">
+      <button id="sync" class="primary" type="button" hidden>Sync now</button>
+      <button id="settings" type="button">Settings</button>
+    </div>
   </body>
 </html>

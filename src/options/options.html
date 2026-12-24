@@ -5,9 +5,134 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Plekt Companion settings</title>
     <link rel="stylesheet" href="../page.css" />
+    <script type="module" src="options.js"></script>
   </head>
-  <body>
-    <h1>Plekt Companion settings</h1>
-    <p>This is a development build. There is nothing to set up yet.</p>
+  <body class="settings">
+    <header>
+      <h1 class="brand">
+        <picture>
+          <source srcset="../icons/logo-dark.png" media="(prefers-color-scheme: dark)" />
+          <img src="../icons/logo-light.png" alt="Plekt" width="148" height="24" />
+        </picture>
+        <span>Companion</span>
+      </h1>
+    </header>
+    <section class="card status" aria-label="Status">
+      <span id="tone" class="dot" aria-hidden="true"></span>
+      <div class="grow" role="status">
+        <p id="headline" class="title"></p>
+        <p id="detail" class="muted"></p>
+      </div>
+      <button id="sync" class="primary" type="button" hidden>Sync now</button>
+    </section>
+    <a id="reviewRow" class="card review" target="_blank" rel="noreferrer" hidden>
+      <span class="dot" data-tone="warn" aria-hidden="true"></span>
+      <span class="grow"><b id="review"></b><span class="muted">Titles or dates Plekt is not sure about</span></span>
+      <span class="go">Review</span>
+    </a>
+
+    <section class="card" aria-labelledby="connectTitle">
+      <div class="card-head"><h2 id="connectTitle">Connection</h2><span class="muted">Where your watches are sent</span></div>
+      <div class="item">
+        <div class="row">
+          <img src="../icons/icon-48.png" alt="" width="20" height="20" />
+          <div class="grow">
+            <h3>Plekt</h3>
+            <p id="addressNow" class="muted"></p>
+          </div>
+          <span class="state"><span id="plektTone" class="dot" aria-hidden="true"></span><span id="plektState"></span></span>
+        </div>
+        <form id="connectForm" class="more">
+          <p class="muted">In Plekt, open Settings, Connections, Plekt Companion and add this browser. Copy the address and the token here.</p>
+          <label for="address">Plekt address</label>
+          <input id="address" name="address" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://plekt.example.com" required />
+          <label for="token">Token</label>
+          <input id="token" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="plkc_..." required />
+          <label id="insecure" class="check" hidden>
+            <input id="insecureOk" type="checkbox" />
+            <span>This address does not encrypt anything. Others on the same network could read the token and your watch history. Connect anyway.</span>
+          </label>
+          <div class="actions">
+            <button id="connect" class="primary" type="submit">Connect</button>
+            <button id="connectCancel" type="button" hidden>Cancel</button>
+          </div>
+        </form>
+        <div id="connectedActions" class="more actions" hidden>
+          <button id="allowPlekt" class="primary" type="button" hidden>Allow access to Plekt</button>
+          <button id="change" type="button">Change address or token</button>
+          <button id="disconnect" type="button">Disconnect</button>
+        </div>
+        <p id="connectMessage" class="more message" role="status" hidden></p>
+      </div>
+    </section>
+
+    <section id="services" class="card" aria-labelledby="servicesTitle" hidden>
+      <div class="card-head"><h2 id="servicesTitle">Services</h2><span class="muted">What this browser reads</span></div>
+      <div class="item">
+        <div class="row">
+          <img src="../icons/netflix.svg" alt="" width="20" height="20" />
+          <div class="grow">
+            <h3 id="netflixTitle">Netflix</h3>
+            <p id="profile" class="muted"></p>
+          </div>
+          <button id="netflixSwitch" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="netflixTitle"></button>
+        </div>
+        <div id="profileConfirm" class="more choice" hidden>
+          <p>Netflix is open on <b id="openProfile"></b>. Only this profile will be sent.</p>
+          <div class="actions"><button id="useProfile" class="primary" type="button">Sync this profile</button><button id="profileCancel" type="button">Cancel</button></div>
+        </div>
+        <div id="firstSync" class="more choice" hidden>
+          <h4>Your existing Netflix history</h4>
+          <p class="muted">Import it to add what this profile has already watched to Plekt. Those watches are not sent to Trakt or Simkl. Plekt may later mark titles you own as watched on your media servers. Netflix lists only the latest watch of each title. Netflix is read slowly so it does not block you. A long history can take a few hours; you can keep using the browser, and closing it only pauses the import.</p>
+          <div class="actions">
+            <button id="import" class="primary" type="button">Import existing history</button>
+            <button id="skip" type="button">Start from now</button>
+          </div>
+        </div>
+        <div id="takeover" class="more choice" hidden>
+          <h4>Another browser is importing this profile</h4>
+          <p class="muted">Take over if that browser is no longer running. Its import stops, and this browser starts again from the beginning. Nothing is added twice.</p>
+          <div class="actions"><button id="takeoverButton" class="primary" type="button">Take over the import</button></div>
+        </div>
+        <div id="netflixActions" class="more actions" hidden>
+          <button id="changeProfile" type="button">Change profile</button>
+        </div>
+        <p id="netflixMessage" class="more message" role="status" hidden></p>
+      </div>
+      <div id="intervalRow" class="item row" hidden>
+        <label class="grow" for="interval">Check for new watches</label>
+        <select id="interval"></select>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary><h2>Details and help</h2><span id="skipped" class="muted"></span></summary>
+      <div id="numbers" class="item" hidden>
+        <dl class="facts">
+          <div><dt>Sent to Plekt</dt><dd id="accepted"></dd></div>
+          <div><dt>Not watched far enough</dt><dd id="below"></dd></div>
+          <div><dt>Already in Plekt</dt><dd id="duplicate"></dd></div>
+          <div id="refusedRow"><dt>Refused or unreadable</dt><dd id="refused"></dd></div>
+          <div id="queuedRow"><dt>Waiting to send</dt><dd id="queued"></dd></div>
+        </dl>
+        <p id="gaps" class="more muted" hidden></p>
+        <div class="more actions"><button id="again" type="button">Import history again</button></div>
+        <div id="againConfirm" class="more choice" hidden>
+          <p>This reads the whole Netflix history again. Watches that are already in Plekt are not added twice.</p>
+          <div class="actions"><button id="againYes" class="primary" type="button">Read it all again</button><button id="againNo" type="button">Cancel</button></div>
+        </div>
+      </div>
+      <div class="item">
+        <div class="row">
+          <div class="grow">
+            <h3>Report a problem</h3>
+            <p class="muted">The details hold no token, address, titles or profile names</p>
+          </div>
+          <button id="copy" type="button">Copy details</button>
+        </div>
+        <p id="copyMessage" class="more message" role="status" hidden></p>
+      </div>
+      <p id="version" class="muted version"></p>
+    </details>
   </body>
 </html>

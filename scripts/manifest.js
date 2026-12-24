@@ -15,21 +15,27 @@ export function manifestFor(browser) {
     name: "Plekt Companion",
     short_name: "Companion",
     version,
-    description: "Connects this browser to your own Plekt server.",
+    description: "Sends your Netflix history to your own Plekt server.",
     homepage_url: "https://github.com/Lasikiewicz/plekt-companion",
     icons,
     action: { default_title: "Plekt Companion", default_popup: "popup/popup.html", default_icon: icons },
     options_ui: { page: "options/options.html", open_in_tab: true },
+    // storage: settings, queue and position. alarms: the timer. webRequest: noticing a profile switch
+    // while history is read. Addresses are asked for one at a time, when the user connects each one.
+    permissions: ["alarms", "storage", "webRequest"],
+    optional_host_permissions: ["https://*/*", "http://*/*"],
     // Firefox's default policy rewrites http:// to https://, which breaks a Plekt
     // server on a home network. This policy leaves that out, in both browsers.
     content_security_policy: { extension_pages: "default-src 'self'; connect-src https: http:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" },
   };
-  if (browser === "chrome") return { ...shared, minimum_chrome_version: "120", background: { service_worker: WORKER, type: "module" } };
+  if (browser === "chrome") return { ...shared, minimum_chrome_version: "123", background: { service_worker: WORKER, type: "module" } };
   return {
     ...shared,
     background: { scripts: [WORKER], type: "module" },
     browser_specific_settings: {
-      gecko: { id: "plekt-companion@plekt.net", strict_min_version: "142.0", data_collection_permissions: { required: ["none"] } },
+      // Mozilla counts anything sent outside the browser, even to the user's own server: the titles and
+      // dates Netflix shows, and the Companion token.
+      gecko: { id: "plekt-companion@plekt.net", strict_min_version: "142.0", data_collection_permissions: { required: ["authenticationInfo", "websiteContent"] } },
     },
   };
 }

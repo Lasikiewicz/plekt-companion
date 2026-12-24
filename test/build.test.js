@@ -25,9 +25,10 @@ for (const browser of BROWSERS) {
     for (const file of files) assert.ok(fs.existsSync(path.join(outDir, browser, file)), file);
   });
 
-  test(`${browser}: asks for no permissions and allows a plain HTTP server on a home network`, () => {
+  test(`${browser}: asks for no address up front and allows a plain HTTP server on a home network`, () => {
     const manifest = manifestFor(browser);
-    for (const key of ["permissions", "optional_permissions", "host_permissions", "optional_host_permissions", "content_scripts"]) assert.equal(manifest[key], undefined, key);
+    assert.deepEqual(manifest.permissions, ["alarms", "storage", "webRequest"]);
+    for (const key of ["host_permissions", "content_scripts", "externally_connectable", "web_accessible_resources"]) assert.equal(manifest[key], undefined, key);
     const policy = manifest.content_security_policy.extension_pages;
     assert.match(policy, /connect-src https: http:/);
     assert.doesNotMatch(policy, /upgrade-insecure-requests|unsafe/);
@@ -39,4 +40,18 @@ test("each browser gets the background form it supports", () => {
   assert.deepEqual(manifestFor("firefox").background, { scripts: ["background/worker.js"], type: "module" });
   assert.equal(manifestFor("chrome").browser_specific_settings, undefined);
   assert.throws(() => manifestFor("safari"), /Unknown browser/);
+});
+
+test("Firefox keeps its add-on id and says what is sent", () => {
+  const { gecko } = manifestFor("firefox").browser_specific_settings;
+  assert.equal(gecko.id, "plekt-companion@plekt.net");
+  assert.deepEqual(gecko.data_collection_permissions, { required: ["authenticationInfo", "websiteContent"] });
+});
+
+test("every id the page scripts look up exists in their page", () => {
+  for (const page of ["options", "popup"]) {
+    const read = (extension) => fs.readFileSync(new URL(`../src/${page}/${page}.${extension}`, import.meta.url), "utf8");
+    const ids = new Set([...read("html").matchAll(/ id="(\w+)"/g)].map((match) => match[1]));
+    for (const [, id] of read("js").matchAll(/(?:byId|setText|send)\((?:event\.currentTarget, |button, |byId\("\w+"\), )?"(\w+)"/g)) assert.ok(ids.has(id), `${page}: ${id}`);
+  }
 });

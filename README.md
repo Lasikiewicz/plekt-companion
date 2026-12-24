@@ -2,13 +2,45 @@
 
 Browser extension for [Plekt](https://github.com/Lasikiewicz/plekt), the self-hosted watch history app.
 
-**Early development. There is nothing to install yet.** The current code builds for Chrome and Firefox but does not
-connect to Plekt.
+Sends what a Netflix profile has watched, on any device, to your own Plekt.
+
+**Early development. There is no release yet.** Netflix works in Chrome and Firefox when you load a build yourself.
+Prime Video comes next.
+
+## How it works
+
+1. In Plekt, open Settings, Connections, Plekt Companion and add this browser. Copy the address and the token into the
+   extension's settings.
+2. Turn on Netflix and choose the profile that is open. Only that profile is ever sent.
+3. Import your existing history, or start from now.
+
+The extension then reads the profile's Netflix history every 3 hours while the browser is open, or when you press
+**Sync now**. This includes watches from a TV or phone. Plekt decides what counts as watched, and asks you when a title
+or date is unclear.
+
+- Netflix lists only the latest watch of each title.
+- Netflix stops answering a browser that asks too much, so Companion reads slowly: a long history can take a few hours.
+  Closing the browser only pauses the import. Import in one browser at a time.
+- The browser has to be open and signed in to Netflix, with the chosen profile open. If another profile is open, nothing
+  is sent and the extension says so.
+- Netflix does not document these pages. When it changes them, reading stops with a message until Companion is updated.
+- Needs a Plekt version that has the Plekt Companion card in Settings, Connections.
+
+## Permissions
+
+| Permission | Why |
+| --- | --- |
+| Your Plekt address | Asked when you connect. Plain `http://` works only for addresses on your own network |
+| `www.netflix.com` | Asked when you turn on Netflix, to read the history |
+| Storage | Keeps the settings, the token and what is waiting to be sent, in this browser only |
+| Alarms | The timer |
+| Web requests | Notices a profile switch while history is being read, so nothing is taken from the wrong profile. It blocks and changes nothing |
 
 ## Privacy
 
-- The extension sends data only to your own Plekt server. There is no analytics.
-- Your cookies are never read, stored or sent to Plekt.
+- Data goes only to your own Plekt server: titles, dates, how much was watched, the profile's name and id, the time zone,
+  and the extension version and browser. There is no analytics.
+- Your cookies are never read, stored or sent to Plekt. Your browser adds its own Netflix cookies to requests to Netflix.
 
 ## Development
 
