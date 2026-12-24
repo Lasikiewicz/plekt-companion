@@ -1,0 +1,25 @@
+{
+  "name": "plekt-companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser extension that connects a browser to a self-hosted Plekt server.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lasikiewicz/plekt-companion.git"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node --test",
+    "lint": "npm run build && web-ext lint --source-dir dist/firefox --warnings-as-errors",
+    "check": "npm test && npm run lint",
+    "package": "npm run build && node scripts/package.js"
+  },
+  "devDependencies": {
+    "web-ext": "^10.10.0"
+  }
+}

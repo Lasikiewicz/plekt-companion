@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Problems with Plekt itself
+    url: https://github.com/Lasikiewicz/plekt/issues
+    about: Report problems with the Plekt server or its web pages there.
+  - name: Private security reporting
+    url: https://github.com/Lasikiewicz/plekt-companion/security/advisories/new
+    about: Report security problems privately.

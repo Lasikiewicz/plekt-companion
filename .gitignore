@@ -1,0 +1,12 @@
+node_modules/
+dist/
+artifacts/
+.env*
+*.pem
+*.crx
+*.xpi
+*.log
+.DS_Store
+Thumbs.db
+.amo-upload-uuid
+.web-extension-id
