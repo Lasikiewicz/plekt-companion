@@ -46,6 +46,17 @@ test("later syncs read only new plays and the overlap, and send only what change
   assert.deepEqual([last.items.map((item) => item.serviceItemId), last.importId], [["6"], undefined]);
 });
 
+test("a sync after one that got no answer reads each page once", async () => {
+  const run = await setUp({ site: household([...many(120), film(5, NOW - 20 * HOUR)]) });
+  await run.engine.chooseFirstSync("start");
+  run.site.down = true;
+  assert.equal(await run.engine.sync(), "service_error");
+  run.site.down = false;
+  run.site.requests.length = 0;
+  assert.equal(await run.engine.sync(), null);
+  assert.deepEqual(run.site.requests.map((path) => path.split("/").at(-1)), ["viewed", "graphql", "metadata", "graphql", "viewed"]);
+});
+
 test("start from now sends nothing older than the choice", async () => {
   const run = await setUp({ site: household([...many(3), film(5, NOW - HOUR)]) });
   await run.engine.chooseFirstSync("skip");

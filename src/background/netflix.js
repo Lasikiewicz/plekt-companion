@@ -18,6 +18,7 @@ const FIRST_DATE = Date.UTC(2007, 0, 1); // Netflix had no streaming before this
 // A title that was just started may have no saved position yet, so it waits for a later sync.
 const SETTLE_MS = 6 * HOUR;
 const PROGRESS_TRIES = 3;
+const ALL_MISSING = "all missing"; // kept with the failing titles, whose ids are numbers
 const CHANGED = new Set(["FAILED_PRECONDITION", "BAD_REQUEST", "UNIMPLEMENTED"]);
 
 const wholeNumber = (value) => (Number.isInteger(value) && value >= 0 ? value : undefined);
@@ -264,7 +265,11 @@ export function createNetflix({ fetch, watchSwitches, sleep, now }) {
         }
         fresh.set(id, progress ?? null);
       }
-      if (ids.length >= 10 && ids.every((id) => !fresh.get(id))) throw new Problem("service_changed", { detail: "progress missing" });
+      if (ids.length >= 10 && ids.every((id) => !fresh.get(id))) {
+        // An old page can hold only titles that Netflix removed, and must not stop an import for ever.
+        failures[ALL_MISSING] = (failures[ALL_MISSING] || 0) + 1;
+        if (!page.cursor || failures[ALL_MISSING] < PROGRESS_TRIES) throw new Problem("service_changed", { detail: "progress missing" });
+      }
       // A title started again meanwhile has moved to the top with a new date, and its position is no longer for this play.
       const again = await readHistory(profileId, page.cursor, page.first);
       const still = again && new Set(again.entries.map((entry) => `${entry.id}|${entry.watchedAt}`));

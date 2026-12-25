@@ -107,6 +107,22 @@ test("a title whose progress keeps failing is held twice and then goes without p
   assert.deepEqual(run.server.uploads[0].items.map((item) => item.progress), [undefined, 98]);
 });
 
+test("an old page of only removed titles is held twice and then sent, but on the newest page it means Netflix changed", async () => {
+  const removed = Array.from({ length: 12 }, (_, index) => old(100 + index, 60 + index, { gone: true }));
+  const recent = Array.from({ length: 50 }, (_, index) => old(1 + index, 1 + index));
+  const run = await setUp({ site: household([...recent, ...removed]) });
+  assert.equal(await run.engine.chooseFirstSync("start"), "service_changed");
+  assert.equal(await run.worker().sync(), "service_changed");
+  assert.equal(run.server.stored.size, 50);
+  assert.equal(await run.worker().sync(), null);
+  assert.equal(run.server.stored.size, 62);
+
+  const changed = await setUp({ site: household(removed) });
+  await changed.engine.chooseFirstSync("start");
+  for (let count = 0; count < 4; count += 1) assert.equal(await changed.worker().sync(), "service_changed");
+  assert.equal(changed.server.stored.size, 0);
+});
+
 test("a title started again while its page was read waits for the next sync", async () => {
   const play = old(1, 9);
   const run = await setUp({ site: household([play, old(2, 10)]) });

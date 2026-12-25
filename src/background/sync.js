@@ -204,7 +204,7 @@ export function createSync({ service, adapter, state, fetch, hasPermission, now,
     await flush(ctx, scope);
     const session = adapter.open(ctx.profile.id, ctx.site);
     try {
-      const resumed = Boolean(scope.pass);
+      const resumed = Boolean(scope.pass?.cursor); // a pass that never got past its first page starts from the top anyway
       await readPass(ctx, scope, session);
       if (scope.importId) {
         await changeFirstSync(ctx, scope, "finish", { importId: scope.importId });
