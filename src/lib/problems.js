@@ -23,6 +23,7 @@ export const PROBLEMS = {
   import_active: { auto: "always", attention: true, text: "Another browser is importing this profile. Wait for it to finish, or take over in settings." },
   import_replaced: { auto: "always", attention: true, text: "Another browser took over this import." },
   service_permission: { auto: "always", attention: true, text: "This browser no longer lets Companion read {service}. Allow access again in settings." },
+  accept_first: { auto: "always", attention: true, text: "Companion does not read {service} until you accept the note about it in settings." },
   choose_profile: { auto: "always", attention: true, text: "Choose which {service} profile to sync." },
   signed_out: { auto: "always", attention: true, text: "{service} is signed out in this browser. Sign in, open your profile, then sync again." },
   sign_in_again: { auto: "always", attention: true, text: "{service} wants you to sign in before it shows your history. Open your watch history there, sign in, then sync again." },

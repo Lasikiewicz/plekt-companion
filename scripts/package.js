@@ -1,12 +1,20 @@
-// Zips each build into artifacts/.
-import { spawnSync } from "node:child_process";
+// Packs each build into artifacts/ and prints the checksums. The same source always gives the same files.
+//   chrome   what people download, unpack and load. Everything is in one folder.
+//   firefox  what is uploaded to Mozilla for signing. Mozilla gives back the .xpi that people install.
+import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
-import { BROWSERS, manifestFor } from "./manifest.js";
+import { manifestFor } from "./manifest.js";
+import { zipFolder } from "./zip.js";
 
 const root = path.resolve(import.meta.dirname, "..");
-const webExt = path.join(root, "node_modules", "web-ext", "bin", "web-ext.js");
-for (const browser of BROWSERS) {
-  const name = `plekt-companion-${browser}-${manifestFor(browser).version}.zip`;
-  const { status } = spawnSync(process.execPath, [webExt, "build", "--source-dir", `dist/${browser}`, "--artifacts-dir", "artifacts", "--filename", name, "--overwrite-dest"], { cwd: root, stdio: "inherit" });
-  if (status !== 0) process.exit(status ?? 1);
+const outDir = path.join(root, "artifacts");
+const PACKAGES = [["chrome", "plekt-companion-chrome", ""], ["firefox", "", "-unsigned"]];
+
+fs.mkdirSync(outDir, { recursive: true });
+for (const [browser, folder, suffix] of PACKAGES) {
+  const name = `plekt-companion-${browser}-${manifestFor(browser).version}${suffix}.zip`;
+  const zip = zipFolder(path.join(root, "dist", browser), folder);
+  fs.writeFileSync(path.join(outDir, name), zip);
+  console.log(`${createHash("sha256").update(zip).digest("hex")}  artifacts/${name}`);
 }

@@ -1,5 +1,5 @@
 // The text behind "Copy details". It must never hold a token, address, title, profile name or id.
-import { SERVICES } from "./services.js";
+import { SERVICES, hasAccepted } from "./services.js";
 
 const DAY = 86_400_000;
 
@@ -11,10 +11,10 @@ function age(time, now) {
 
 const counts = (values) => Object.entries(values).map(([name, count]) => `${name} ${count}`).join(", ");
 
-function serviceLines({ service, run, scope }, { on, site }, now) {
+function serviceLines({ service, run, scope }, { on, site }, accepted, now) {
   const { name, sites } = SERVICES[service];
   const lines = [
-    `${name}: ${on ? "on" : "off"}${on && sites.length > 1 ? `, ${new URL(site).hostname}` : ""}`,
+    `${name}: ${on ? "on" : "off"}${on && sites.length > 1 ? `, ${new URL(site).hostname}` : ""}${on && !accepted ? ", note not accepted" : ""}`,
     `Problem: ${run.problem ? `${run.problem.code}${run.problem.detail ? ` (${run.problem.detail})` : ""}, ${age(run.problem.at, now)}, ${run.failures} in a row` : "none"}`,
   ];
   if (scope) {
@@ -38,6 +38,6 @@ export function summary({ version, userAgent, settings, services, now }) {
     userAgent,
     `Plekt: ${settings.base ? `${new URL(settings.base).protocol.slice(0, -1)}${/\/u\//.test(settings.base) ? ", user address" : ""}` : "not connected"}`,
     `Interval: ${settings.interval} min`,
-    ...services.flatMap((entry) => serviceLines(entry, settings[entry.service], now)),
+    ...services.flatMap((entry) => serviceLines(entry, settings[entry.service], hasAccepted(settings, entry.service), now)),
   ].join("\n");
 }

@@ -59,6 +59,16 @@ export async function callPlekt(fetch, target, path, body) {
   return answer;
 }
 
+/**
+ * What Plekt is told about this browser: the version and browser, shown in its settings, and the time zone,
+ * which places a play on the right day. In Firefox this is the user's choice. Without it Plekt
+ * uses its own time zone. The check for an outdated version does not need it: readStatus() makes that here.
+ */
+export async function clientDetails(permissions, version, browser) {
+  if (browser === "firefox" && !(await permissions.contains({ data_collection: ["technicalAndInteraction"] }))) return {};
+  return { version, browser, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+}
+
 const versionParts = (version) => String(version).split(".").map((part) => Number.parseInt(part, 10) || 0);
 
 export function isOlderVersion(version, minimum) {

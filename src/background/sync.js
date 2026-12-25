@@ -6,7 +6,7 @@ import { HistoryChanged, MAX_ITEMS, TooLarge, callPlekt, readStatus } from "./pl
 import { newScope, scopeKey } from "./state.js";
 import { parseAddress } from "../lib/address.js";
 import { Problem, mayTryAlone, nextTry } from "../lib/problems.js";
-import { sitePattern } from "../lib/services.js";
+import { hasAccepted, sitePattern } from "../lib/services.js";
 
 const HOUR = 3_600_000;
 const OVERLAP_MS = 48 * HOUR; // read again each time, because progress can arrive late from a TV
@@ -20,7 +20,7 @@ const sentKey = (item) => `${item.serviceItemId}|${item.watchedAt}`;
 const sentValue = (item) => `${item.progress ?? ""}|${item.sessionMs ?? ""}|${item.serviceFinished ? 1 : 0}`;
 
 /** adapter reads the service: open(profileId, site) gives { readBatch, retryGap, close }. */
-export function createSync({ service, adapter, state, fetch, hasPermission, now, client, requests, onChange = () => {} }) {
+export function createSync({ service, adapter, state, fetch, hasPermission, now, version, client, requests, onChange = () => {} }) {
   let running = null;
   let generation = 0;
 
@@ -36,8 +36,10 @@ export function createSync({ service, adapter, state, fetch, hasPermission, now,
     const settings = await connect();
     const { on, profile, site } = settings[service];
     if (!on || !profile) throw new Problem("choose_profile");
+    if (!hasAccepted(settings, service)) throw new Problem("accept_first");
     if (!(await hasPermission(sitePattern(site)))) throw new Problem("service_permission");
     const key = scopeKey(settings.base, service, profile.id);
+    const details = await client();
     return {
       key,
       profile,
@@ -48,7 +50,7 @@ export function createSync({ service, adapter, state, fetch, hasPermission, now,
         contract: 1,
         historyId,
         ...(importId ? { importId } : {}),
-        client: client(),
+        client: details,
         service,
         profile: { id: profile.id, name: profile.name },
       }),
@@ -59,7 +61,7 @@ export function createSync({ service, adapter, state, fetch, hasPermission, now,
 
   /** Loads the scope and brings it in line with what Plekt says about this profile. */
   async function prepare(ctx) {
-    const status = await readStatus(fetch, ctx.target, client().version);
+    const status = await readStatus(fetch, ctx.target, version);
     let scope = await state.scope(ctx.key);
     // A replaced history takes the queue, the checkpoints and the first-sync choice with it.
     if (scope?.historyId !== status.historyId) scope = newScope(status.historyId);
@@ -238,6 +240,8 @@ export function createSync({ service, adapter, state, fetch, hasPermission, now,
       if (error instanceof Cancelled || mine !== generation) return null;
       problem = error instanceof Problem ? error : new Problem(error instanceof HistoryChanged ? "plekt_error" : "unexpected", { detail: error?.name || "" });
     }
+    // Not a sync that went wrong: an earlier wait for the service must outlast the question.
+    if (problem?.code === "accept_first") return problem.code;
     const time = now();
     const failures = problem ? (before.problem?.code === problem.code ? (before.failures || 0) + 1 : 1) : 0;
     await state.saveRun(service, {

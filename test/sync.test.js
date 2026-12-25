@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANNA, BEN, DAY, HOUR, NOW, PLEKT, episode, fakeNetflix, fakePlekt, film, setUp } from "./support/fakes.js";
+import { clientDetails } from "../src/background/plekt.js";
+import { ANNA, BEN, CARA, DAY, HOUR, NOW, PLEKT, episode, fakeNetflix, fakePlekt, fakePrime, film, primeEpisode, primeFilm, setUp } from "./support/fakes.js";
 
 const many = (count, from = NOW - 10 * DAY) => Array.from({ length: count }, (_, index) => film(1000 + index, from - index * DAY));
 const ids = (plays) => plays.map((play) => String(play.id)).sort();
@@ -132,7 +133,7 @@ test("changing the address, user or profile never sends the old queue there", as
   assert.equal((await run.scope()).queue.length, 3);
   run.server.answer = null;
   for (const [base, profile] of [["https://other.example", ANNA], [`${PLEKT}/u/ben`, ANNA], [PLEKT, BEN]]) {
-    await run.state.saveSettings({ base, token: "plkc_good", interval: 60, netflix: { on: true, profile: { id: profile, name: "" } } });
+    await run.state.saveSettings({ ...(await run.state.settings()), base, netflix: { on: true, profile: { id: profile, name: "" } } });
     run.site.open = profile;
     run.server.firstSyncs = { [profile]: { state: "skipped", cutoff: NOW } };
     run.server.uploads.length = 0;
@@ -302,4 +303,53 @@ test("an episode still being watched is sent again when it is finished", async (
   await run.engine.sync();
   const sent = run.server.uploads.flatMap((upload) => upload.items);
   assert.deepEqual(sent.map((item) => [item.watchedAt, item.serviceFinished]), [[play.at, undefined], [play.at, true]]);
+});
+
+test("nothing is read or sent until the warning is accepted, also for a service that was already on", async () => {
+  for (const accepted of [{}, { primevideo: 1 }, { netflix: 0 }]) {
+    const run = await setUp({ site: household(many(3)), accepted });
+    assert.equal(await run.engine.sync(), "accept_first");
+    assert.equal(await run.engine.chooseFirstSync("start"), "accept_first");
+    assert.deepEqual([run.site.requests.length, run.server.calls.length], [0, 0]);
+  }
+});
+
+test("asking to accept the warning keeps the queue, the place in the import and an earlier wait", async () => {
+  const run = await setUp({ site: household(many(120)) });
+  let uploads = 0;
+  run.server.answer = (path) => (path === "watches" && ++uploads === 2 ? run.server.refuse(409, "RESTORE_ACTIVE") : null);
+  assert.equal(await run.engine.chooseFirstSync("start"), "plekt_restore");
+  const before = [await run.scope(), await run.state.run("netflix")];
+  const settings = await run.state.settings();
+  await run.state.saveSettings({ ...settings, accepted: {} });
+  assert.equal(await run.engine.sync(), "accept_first");
+  assert.deepEqual([await run.scope(), await run.state.run("netflix")], before);
+  await run.state.saveSettings(settings);
+  assert.equal(await run.engine.sync(), null);
+  assert.equal(run.server.stored.size, 120);
+  assert.equal(run.server.imports, 1);
+});
+
+test("Firefox users choose whether the version, browser and time zone are sent", async () => {
+  const asked = [];
+  const permissions = (granted) => ({ contains: async (wanted) => { asked.push(wanted); return granted; } });
+  assert.deepEqual(await clientDetails(permissions(false), "1.2.3", "firefox"), {});
+  const all = { version: "1.2.3", browser: "firefox", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  assert.deepEqual(await clientDetails(permissions(true), "1.2.3", "firefox"), all);
+  assert.deepEqual(asked, Array(2).fill({ data_collection: ["technicalAndInteraction"] }));
+  assert.deepEqual(await clientDetails(null, "1.2.3", "chrome"), { ...all, browser: "chrome" });
+});
+
+// PRIVACY.md lists all of these in words. Change it together with this list.
+test("Plekt is sent these fields and nothing else", async () => {
+  const run = await setUp({ site: household([...many(3), episode(501, 77, NOW - 20 * DAY)]), prime: fakePrime({ [CARA]: { name: "Cara", plays: [primeFilm(1, NOW - DAY), primeEpisode(2, NOW - 2 * DAY)] } }) });
+  await run.engine.chooseFirstSync("start");
+  await run.worker("primevideo").chooseFirstSync("start");
+  const bodies = run.server.calls.filter((call) => call.init.body).map((call) => JSON.parse(call.init.body));
+  const keys = (values) => [...new Set(values.flatMap(Object.keys))].sort();
+  assert.deepEqual(keys(bodies), ["action", "client", "contract", "historyId", "importId", "items", "profile", "service"]);
+  assert.deepEqual(keys(bodies.map((body) => body.profile)), ["id", "name"]);
+  assert.deepEqual(keys(bodies.map((body) => body.client)), ["browser", "timeZone", "version"]);
+  assert.deepEqual(keys(bodies.flatMap((body) => body.items ?? [])), ["contentType", "episode", "episodeTitle", "kind", "progress", "season", "serviceFinished", "serviceItemId", "sessionMs", "title", "watchedAt", "year"]);
+  assert.ok(run.server.calls.every((call) => call.url.startsWith(`${PLEKT}/api/companion/`)));
 });

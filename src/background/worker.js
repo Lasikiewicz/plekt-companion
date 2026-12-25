@@ -1,7 +1,7 @@
 // The background worker: the only part that talks to Plekt and the services. Browsers stop it at any
 // time, so nothing is kept in memory alone.
 import { createNetflix } from "./netflix.js";
-import { readStatus } from "./plekt.js";
+import { clientDetails, readStatus } from "./plekt.js";
 import { createPrimeVideo } from "./primevideo.js";
 import { DEFAULT_SETTINGS, INTERVALS, createState, scopeKey } from "./state.js";
 import { createSync } from "./sync.js";
@@ -9,7 +9,7 @@ import { watchSignIn, watchSwitches } from "./switches.js";
 import { parseAddress } from "../lib/address.js";
 import { summary } from "../lib/summary.js";
 import { PROBLEMS, Problem, isServiceWait, messageFor } from "../lib/problems.js";
-import { SERVICES, SERVICE_IDS, sitePattern } from "../lib/services.js";
+import { SERVICES, SERVICE_IDS, WARNING_VERSION, hasAccepted, sitePattern } from "../lib/services.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const ownOrigin = new URL(api.runtime.getURL("")).origin;
@@ -21,7 +21,7 @@ const retryAlarm = (service) => `retry|${service}`;
 
 const now = () => Date.now();
 const hasPermission = (pattern) => api.permissions.contains({ origins: [pattern] });
-const client = () => ({ version, browser: browserName, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+const client = () => clientDetails(api.permissions, version, browserName);
 
 const state = createState(api.storage.local);
 // Chrome only: keeps the token away from content scripts, should there ever be any.
@@ -45,15 +45,17 @@ function createService(service, createAdapter) {
     watchSwitches: (site = SERVICES[service].sites[0]) => watchSwitches(api.webRequest, ownOrigin, service, site),
     watchSignIn: (site) => watchSignIn(api.webRequest, ownOrigin, site),
   });
-  return { adapter, engine: createSync({ service, adapter, state, fetch: doFetch, hasPermission, now, client, requests, onChange: notifyPages }) };
+  return { adapter, engine: createSync({ service, adapter, state, fetch: doFetch, hasPermission, now, version, client, requests, onChange: notifyPages }) };
 }
 const running = { netflix: createService("netflix", createNetflix), primevideo: createService("primevideo", createPrimeVideo) };
 const engineOf = (service) => running[service].engine;
 const plektFetch = (url, init) => fetch(url, init);
 
 async function markIcon() {
+  const settings = await state.settings();
   const runs = await Promise.all(SERVICE_IDS.map((service) => state.run(service)));
-  const attention = runs.some(({ problem }) => problem && PROBLEMS[problem.code]?.attention);
+  const attention = runs.some(({ problem }) => problem && PROBLEMS[problem.code]?.attention)
+    || SERVICE_IDS.some((service) => settings[service].on && !hasAccepted(settings, service));
   await api.action.setBadgeText({ text: attention ? "!" : "" });
   await api.action.setBadgeBackgroundColor({ color: "#b3261e" });
 }
@@ -114,9 +116,11 @@ async function changeSettings(change, services = SERVICE_IDS) {
 async function viewOf(service, settings, connected) {
   const { profile, on, site } = settings[service];
   const scope = connected && profile ? await state.scope(scopeKey(settings.base, service, profile.id)) : null;
-  const run = await state.run(service);
+  const accepted = hasAccepted(settings, service);
+  const run = on && !accepted ? { problem: { code: "accept_first" } } : await state.run(service);
   return {
     on,
+    accepted,
     site,
     profileName: profile ? profile.name || "Unnamed profile" : "",
     running: engineOf(service).isRunning(),
@@ -145,6 +149,10 @@ function chosen({ service, site }) {
   return { service, site: SERVICES[service].sites.includes(site) ? site : SERVICES[service].sites[0] };
 }
 
+async function requireAccepted(service) {
+  if (!hasAccepted(await state.settings(), service)) throw new Problem("accept_first");
+}
+
 const actions = {
   view,
   async connect({ address, token }) {
@@ -165,13 +173,24 @@ const actions = {
     await state.clear();
     await changeSettings(DEFAULT_SETTINGS);
   },
+  /** The user accepted the warning. A service that was already on carries on from where it was. */
+  async accept(message) {
+    const { service } = chosen(message);
+    const settings = await state.settings();
+    await state.saveSettings({ ...settings, accepted: { ...settings.accepted, [service]: WARNING_VERSION } });
+    await markIcon();
+    notifyPages();
+    if (settings[service].on) void syncOne(service, true);
+  },
   async readProfile(message) {
     const { service, site } = chosen(message);
+    await requireAccepted(service);
     if (!(await hasPermission(sitePattern(site)))) throw new Problem("service_permission");
     return { profile: await running[service].adapter.readOpenProfile(site) };
   },
   async chooseProfile(message) {
     const { service, site } = chosen(message);
+    await requireAccepted(service);
     // Read again, so the profile that is pinned is the one that is open now.
     const open = await running[service].adapter.readOpenProfile(site);
     if (open.id !== message.profile?.id) return { error: `${SERVICES[service].name} has moved to another profile. Check it again.` };
@@ -226,7 +245,13 @@ api.alarms.onAlarm.addListener(({ name }) => {
   const service = SERVICE_IDS.find((id) => [resumeAlarm(id), retryAlarm(id)].includes(name));
   if (service) void syncOne(service, true);
 });
-api.runtime.onInstalled.addListener(() => { void setTimer(); });
+// An update can answer these two, so they must not be waited out for the rest of the day.
+const SOLVED_BY_UPDATE = ["update_companion", "service_changed"];
+api.runtime.onInstalled.addListener(async () => {
+  for (const service of SERVICE_IDS) if (SOLVED_BY_UPDATE.includes((await state.run(service)).problem?.code)) await state.saveRun(service, {});
+  await setTimer();
+  await syncAll(true); // also marks the icon, when an update brings a new question
+});
 api.runtime.onStartup.addListener(() => { void setTimer(); });
 void setTimer(); // Firefox forgets alarms when it closes
 // Said at once, even during a sync or while an earlier problem is being waited out. A service that lost

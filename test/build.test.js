@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { build } from "../scripts/build.js";
 import { BROWSERS, manifestFor } from "../scripts/manifest.js";
+import { zipFolder } from "../scripts/zip.js";
 import { SERVICE_IDS } from "../src/lib/services.js";
 
 const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "plekt-companion-build-"));
@@ -46,7 +48,7 @@ test("each browser gets the background form it supports", () => {
 test("Firefox keeps its add-on id and says what is sent", () => {
   const { gecko } = manifestFor("firefox").browser_specific_settings;
   assert.equal(gecko.id, "plekt-companion@plekt.net");
-  assert.deepEqual(gecko.data_collection_permissions, { required: ["authenticationInfo", "websiteContent"] });
+  assert.deepEqual(gecko.data_collection_permissions, { required: ["authenticationInfo", "websiteContent"], optional: ["technicalAndInteraction"] });
 });
 
 test("every id and part the page scripts look up exists in their page", () => {
@@ -65,6 +67,20 @@ test("every id and part the page scripts look up exists in their page", () => {
   for (const part of used) assert.ok(parts.has(part), part);
 });
 
-test("every service has its icon", () => {
-  for (const service of SERVICE_IDS) assert.ok(fs.existsSync(new URL(`../src/icons/${service}.svg`, import.meta.url)), service);
+test("the build holds no logo of a service", () => {
+  const icons = fs.readdirSync(path.join(outDir, "chrome", "icons"));
+  assert.ok(icons.includes("service.svg"));
+  for (const service of SERVICE_IDS) assert.ok(!icons.some((icon) => icon.includes(service)), service);
+});
+
+test("the same files always give the same package, and it unpacks", () => {
+  const copy = path.join(outDir, "copy");
+  fs.cpSync(path.join(outDir, "chrome"), copy, { recursive: true });
+  for (const file of fs.readdirSync(copy)) fs.utimesSync(path.join(copy, file), 1e9, 1e9);
+  const zip = zipFolder(path.join(outDir, "chrome"), "folder");
+  assert.ok(zip.equals(zipFolder(copy, "folder")));
+  const AdmZip = createRequire(import.meta.url)("adm-zip"); // comes with web-ext
+  const entries = new AdmZip(zip).getEntries();
+  assert.ok(entries.length > 20);
+  for (const entry of entries) assert.ok(entry.getData().equals(fs.readFileSync(path.join(copy, entry.entryName.replace("folder/", "")))), entry.entryName);
 });

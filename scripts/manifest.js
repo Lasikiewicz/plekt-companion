@@ -34,8 +34,9 @@ export function manifestFor(browser) {
     background: { scripts: [WORKER], type: "module" },
     browser_specific_settings: {
       // Mozilla counts anything sent outside the browser, even to the user's own server: the titles and
-      // dates Netflix shows, and the Companion token.
-      gecko: { id: "plekt-companion@plekt.net", strict_min_version: "142.0", data_collection_permissions: { required: ["authenticationInfo", "websiteContent"] } },
+      // dates a service shows with the profile's name, and the Companion token. The version, browser and time
+      // zone are technical data, which Mozilla only allows as optional: see clientDetails() in plekt.js.
+      gecko: { id: "plekt-companion@plekt.net", strict_min_version: "142.0", data_collection_permissions: { required: ["authenticationInfo", "websiteContent"], optional: ["technicalAndInteraction"] } },
     },
   };
 }

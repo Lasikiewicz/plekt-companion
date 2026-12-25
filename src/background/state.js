@@ -1,5 +1,6 @@
 // What is kept in storage.local. Never storage.sync, which would upload the token to the browser's maker.
-//   settings               address, token, interval, and for each service its site and pinned profile
+//   settings               address, token, interval, for each service its site and pinned profile, and
+//                          which version of the warning the user accepted for it
 //   run|service            how the last sync went, and when the timer may try again
 //   review                 how many items wait for review in Plekt, from all services together
 //   scope|address|service|profile
@@ -9,7 +10,7 @@ import { SERVICES, SERVICE_IDS } from "../lib/services.js";
 
 export const INTERVALS = [60, 180, 360, 1440];
 const serviceDefaults = Object.fromEntries(SERVICE_IDS.map((id) => [id, { on: false, profile: null, site: SERVICES[id].sites[0] }]));
-export const DEFAULT_SETTINGS = { base: "", token: "", interval: 180, ...serviceDefaults };
+export const DEFAULT_SETTINGS = { base: "", token: "", interval: 180, accepted: {}, ...serviceDefaults };
 
 export const scopeKey = (base, service, profileId) => `scope|${base}|${service}|${profileId}`;
 

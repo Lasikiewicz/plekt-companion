@@ -89,14 +89,14 @@
         </div>
         <p id="copyMessage" class="more message" role="status" hidden></p>
       </div>
-      <p id="version" class="muted version"></p>
+      <p class="muted version"><span id="version"></span> <a class="link" href="https://github.com/Lasikiewicz/plekt-companion/blob/main/docs/setup.md" target="_blank" rel="noreferrer">Setup guide</a></p>
     </details>
 
     <!-- One of each per service. service.js finds the parts by their data-part. -->
     <template id="serviceTemplate">
       <div class="item">
         <div class="row">
-          <img data-part="icon" alt="" width="20" height="20" />
+          <img src="../icons/service.svg" alt="" width="20" height="20" />
           <div class="grow">
             <h3 data-part="name"></h3>
             <p data-part="profile" class="muted"></p>
@@ -109,6 +109,12 @@
           <span class="grow">Address you use</span>
           <select data-part="site"></select>
         </label>
+        <div data-part="warning" class="more choice" hidden>
+          <h4 data-part="warningTitle"></h4>
+          <p data-part="warningText"></p>
+          <p class="muted"><span data-part="warningData"></span> <a class="link" href="https://github.com/Lasikiewicz/plekt-companion/blob/main/PRIVACY.md" target="_blank" rel="noreferrer">Privacy policy</a></p>
+          <div class="actions"><button data-part="accept" class="primary" type="button">Accept and continue</button><button data-part="acceptCancel" type="button">Cancel</button></div>
+        </div>
         <div data-part="profileConfirm" class="more choice" hidden>
           <p><span data-part="openOn"></span> <b data-part="openProfile"></b>. Only this profile will be sent.</p>
           <div class="actions"><button data-part="useProfile" class="primary" type="button">Sync this profile</button><button data-part="profileCancel" type="button">Cancel</button></div>

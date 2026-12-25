@@ -1,6 +1,6 @@
 // One service in the settings page: its row under Services and its numbers under Details.
 import { api, byId, plural, problemText, setText } from "../lib/page.js";
-import { SERVICES, historyUrl, sitePattern } from "../lib/services.js";
+import { SERVICES, WARNING, historyUrl, sitePattern } from "../lib/services.js";
 
 const FIRST_SYNC = {
   netflix: "Netflix lists only the latest watch of each title. Netflix is read slowly so it does not block you. A long history can take a few hours; you can keep using the browser, and closing it only pauses the import.",
@@ -20,13 +20,16 @@ export function createServiceRow(service, { rows, numbers, send }) {
   const numbersItem = numbers.lastElementChild;
   let view = null;
   let openProfile = null;
+  let warned = false; // the warning is open because the user is turning the service on
   let refusal = ""; // why the last look for a profile failed
 
-  parts.icon.src = `../icons/${service}.svg`;
   parts.name.textContent = name;
   parts.name.id = `${service}Name`;
   parts.switch.setAttribute("aria-labelledby", parts.name.id);
   parts.numbersName.textContent = name;
+  parts.warningTitle.textContent = `Before Companion reads ${name}`;
+  parts.warningText.textContent = WARNING;
+  parts.warningData.textContent = `The titles, dates, how much was watched and your ${name} profile name go to your own Plekt and nowhere else.${sites.length > 1 ? " On an Amazon address your browser asks for the whole site, shop included; Companion opens only the Prime Video history, its later pages and progress." : ""}`;
   parts.openOn.textContent = `${name} is open on`;
   parts.firstSyncTitle.textContent = `Your existing ${name} history`;
   parts.firstSyncText.textContent = `Import it to add what this profile has already watched to Plekt. Those watches are not sent to Trakt or Simkl. Plekt may later mark titles you own as watched on your media servers. ${FIRST_SYNC[service]}`;
@@ -69,11 +72,13 @@ export function createServiceRow(service, { rows, numbers, send }) {
     setText(parts.problem, several && code?.match(/^(?:service_|sign|profile_|wrong_)/) ? problemText(service, now) : "");
     parts.historyLink.hidden = !OPEN_HISTORY.includes(code ?? refusal);
     parts.historyLink.href = historyUrl(service, now.on ? now.site : site());
+    parts.warning.hidden = now.accepted || !(now.on || warned);
+    parts.acceptCancel.hidden = now.on; // the switch turns it off
     parts.siteRow.hidden = now.on || sites.length < 2;
     if (now.on) parts.site.value = now.site;
     parts.profileConfirm.hidden = !openProfile;
     parts.openProfile.textContent = openProfile?.name || "a profile without a name";
-    parts.actions.hidden = !now.on || Boolean(openProfile);
+    parts.actions.hidden = !now.on || !now.accepted || Boolean(openProfile);
     parts.tryNow.hidden = !(several && code && now.nextAt > Date.now());
     parts.changeProfile.textContent = blocked ? `Allow access to ${name}` : "Change profile";
     parts.changeProfile.classList.toggle("primary", blocked);
@@ -82,10 +87,15 @@ export function createServiceRow(service, { rows, numbers, send }) {
     renderNumbers(now);
   }
 
-  async function findProfile(button) {
+  async function findProfile(button, accepting = false) {
     const blocked = mine().on && mine().problem?.code === "service_permission";
     // The browser only shows its question straight after a click, so this comes before anything else.
     if (!(await api.permissions.request({ origins: [sitePattern(site())] }))) { setText(parts.message, "Companion cannot read your history without that permission."); return; }
+    if (accepting) {
+      warned = false;
+      const { error } = await ask(button, "accept");
+      if (error || mine().on) return;
+    }
     if (blocked) { await ask(button, "sync"); return; }
     const answer = await ask(button, "readProfile");
     openProfile = answer.profile ?? null;
@@ -98,8 +108,15 @@ export function createServiceRow(service, { rows, numbers, send }) {
   click("switch", (button) => {
     openProfile = null;
     refusal = "";
-    return mine().on ? ask(button, "stopService") : findProfile(button);
+    if (mine().on) return ask(button, "stopService");
+    if (mine().accepted) return findProfile(button);
+    warned = true;
+    setText(parts.message, "");
+    render(view);
+    parts.accept.focus();
   });
+  click("accept", () => findProfile(parts.switch, true));
+  click("acceptCancel", () => { warned = false; setText(parts.message, ""); render(view); parts.switch.focus(); });
   click("changeProfile", findProfile);
   click("tryNow", (button) => ask(button, "sync"));
   click("profileCancel", () => { openProfile = null; render(view); });
@@ -115,5 +132,5 @@ export function createServiceRow(service, { rows, numbers, send }) {
   click("againNo", () => { parts.againConfirm.hidden = true; });
   click("againYes", (button) => { parts.againConfirm.hidden = true; return ask(button, "firstSync", { action: "start", takeover: true }); });
 
-  return { render, reset: () => { openProfile = null; refusal = ""; } };
+  return { render, reset: () => { openProfile = null; warned = false; refusal = ""; } };
 }

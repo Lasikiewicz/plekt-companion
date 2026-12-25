@@ -11,7 +11,9 @@ cookies and watch history.
 
 ## Rules this extension follows
 
-- It sends data only to the Plekt address the user enters. There is no analytics.
+- It sends data only to the Plekt address the user enters. There is no analytics. [PRIVACY.md](PRIVACY.md)
+  lists what is sent.
+- It reads nothing from a service until the user has accepted the warning about it.
 - Cookies are never read, stored or sent to Plekt.
 - The Companion token stays in the browser's local extension storage. It is never synced, logged or given to a web page.
 - Permissions are requested only when a feature needs them.

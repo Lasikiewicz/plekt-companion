@@ -3,6 +3,7 @@ import { createNetflix } from "../../src/background/netflix.js";
 import { createPrimeVideo } from "../../src/background/primevideo.js";
 import { createState } from "../../src/background/state.js";
 import { createSync } from "../../src/background/sync.js";
+import { WARNING_VERSION } from "../../src/lib/services.js";
 
 export const NOW = Date.UTC(2030, 5, 15, 12);
 export const HOUR = 3_600_000;
@@ -198,7 +199,7 @@ export function fakeStorage(data = {}) {
 }
 
 /** site is the Netflix stand-in and prime the Prime Video one. engine and worker() are for `service`. */
-export async function setUp({ site, prime, server = fakePlekt(), area = fakeStorage(), base = PLEKT, token = "plkc_good", profile = { id: ANNA, name: "Anna" }, primeProfile = { id: CARA, name: "Cara" }, service = site ? "netflix" : "primevideo" }) {
+export async function setUp({ site, prime, server = fakePlekt(), area = fakeStorage(), base = PLEKT, token = "plkc_good", profile = { id: ANNA, name: "Anna" }, primeProfile = { id: CARA, name: "Cara" }, service = site ? "netflix" : "primevideo", accepted = { netflix: WARNING_VERSION, primevideo: WARNING_VERSION } }) {
   const clock = { now: NOW };
   const granted = { all: true, refused: [] };
   const state = createState(area);
@@ -221,11 +222,12 @@ export async function setUp({ site, prime, server = fakePlekt(), area = fakeStor
       adapter: id === "netflix"
         ? createNetflix({ ...parts, watchSwitches: watching(site) })
         : createPrimeVideo({ ...parts, watchSwitches: watching(prime), watchSignIn: () => ({ seen: () => prime.redirected, stop() {} }) }),
-      client: () => ({ version: "0.1.0", browser: "test", timeZone: "UTC" }),
+      version: "0.1.0",
+      client: async () => ({ version: "0.1.0", browser: "test", timeZone: "UTC" }),
     });
   };
   await state.saveSettings({
-    base, token, interval: 60,
+    base, token, interval: 60, accepted,
     netflix: { on: Boolean(site), profile: site ? profile : null },
     primevideo: { on: Boolean(prime), profile: prime ? primeProfile : null, site: prime?.address },
   });
