@@ -21,6 +21,7 @@ Download the file for your browser from the
 2. Open `about:addons`, click the gear and choose **Install Add-on From File**. Pick the file.
 3. Firefox lists the data Companion sends. It counts your own Plekt server as outside the browser. The technical data is
    optional: see the [privacy policy](../PRIVACY.md). Firefox offers it again with each address you allow.
+   Firefox's own words say it is shared "with extension developer". That is not so here: it goes to your own Plekt only.
 
 To update, do the same with the newer file. Your settings stay.
 
