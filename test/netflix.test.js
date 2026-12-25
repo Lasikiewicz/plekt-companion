@@ -231,3 +231,25 @@ test("when Netflix stops answering, one request is the last and the wait is long
   }
   assert.deepEqual(waits, [30, 60, 120, 240, 360]);
 });
+
+test("an entry without a date is sent once, without one, and does not move the place reading goes on from", async () => {
+  const run = await setUp({ site: household([old(1, 9), old(2, 10, { undated: true }), old(3, 11)]) });
+  await run.engine.chooseFirstSync("start");
+  const [, undated] = run.server.uploads[0].items;
+  assert.deepEqual([undated.serviceItemId, undated.watchedAt, undated.progress, "sessionMs" in undated], ["2", null, 98, false]);
+  assert.deepEqual([(await run.scope()).totals.unreadable, (await run.scope()).newestSeen], [0, NOW]);
+  // At later syncs it is asked about only while nothing older stands above it, and only once.
+  run.site.profiles[ANNA].plays.push(film(4, NOW + HOUR, { undated: true }), film(5, NOW));
+  run.clock.now += 12 * HOUR;
+  await run.engine.sync();
+  const uploads = run.server.uploads.length;
+  assert.deepEqual(run.server.uploads.at(-1).items.map((item) => [item.serviceItemId, item.watchedAt]), [["4", null], ["5", NOW]]);
+  await run.engine.sync();
+  assert.equal(run.server.uploads.length, uploads);
+});
+
+test("a page where no entry has a date means Netflix changed, and nothing is sent", async () => {
+  const run = await setUp({ site: household([old(1, 9, { undated: true }), old(2, 10, { undated: true })]) });
+  assert.equal(await run.engine.chooseFirstSync("start"), "service_changed");
+  assert.equal(run.server.uploads.length, 0);
+});

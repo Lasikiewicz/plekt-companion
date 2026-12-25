@@ -125,7 +125,8 @@ export function createSync({ service, adapter, state, fetch, hasPermission, now,
     for (const item of items) {
       const [key, value] = [sentKey(item), sentValue(item)];
       if (scope.sent[key] === value) continue;
-      if (item.watchedAt > oldest) scope.sent[key] = value;
+      // One without a date is on the first pages at every sync, so it is remembered for good.
+      if (item.watchedAt === null || item.watchedAt > oldest) scope.sent[key] = value;
       scope.queue.push({ historyId: scope.historyId, importId: scope.importId, item });
     }
     for (const key of Object.keys(scope.sent)) if (Number(key.split("|").at(-1)) <= oldest) delete scope.sent[key];

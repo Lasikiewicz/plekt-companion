@@ -1,6 +1,6 @@
 {
   "name": "plekt-companion",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Browser extension that connects a browser to a self-hosted Plekt server.",
   "license": "AGPL-3.0-only",

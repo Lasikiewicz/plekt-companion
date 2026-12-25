@@ -6,6 +6,7 @@
 // - Titles that can no longer be played have no progress, and trailers among them have lost their mark.
 // Entries also carry a removal action, and progress answers carry playback credentials. Neither is ever
 // kept or used: the parsers below pick out the few fields that are needed and drop the rest.
+import { datesOf, entriesSince } from "./entries.js";
 import { createPace } from "./pace.js";
 import { isSignInPath } from "./switches.js";
 import { Problem } from "../lib/problems.js";
@@ -55,8 +56,9 @@ export function parseEpisode(text) {
 }
 
 function parseEntry(raw, season) {
-  if (!isText(raw?.gti) || !Number.isInteger(raw.time) || raw.time <= 0 || !isText(raw.title?.text)) return null;
-  const entry = { id: raw.gti, watchedAt: raw.time };
+  const watchedAt = raw?.time ?? null; // null: Prime Video gave no date
+  if (!isText(raw?.gti) || (watchedAt !== null && !(Number.isInteger(watchedAt) && watchedAt > 0)) || !isText(raw.title?.text)) return null;
+  const entry = { id: raw.gti, watchedAt };
   if (isText(season?.title?.text)) return { ...entry, kind: "episode", known: true, ...parseSeason(season.title.text), ...parseEpisode(raw.title.text) };
   // An episode outside a season names no show, so Plekt asks about it.
   if (raw.titleType === "episode") return { ...entry, kind: "episode", known: true, title: raw.title.text.trim() };
@@ -77,6 +79,7 @@ export function parseHistory(widgets) {
     : [title?.titleType === "season" ? null : parseEntry(title)]));
   const entries = found.filter(Boolean);
   if (found.length && !entries.length) throw changed("history entries");
+  if (entries.length > 1 && !datesOf(entries).length) throw changed("history dates");
   return { entries, unreadable: found.length - entries.length, next: isText(content.nextToken) ? content.nextToken : null };
 }
 
@@ -241,13 +244,13 @@ export function createPrimeVideo({ fetch, watchSwitches, watchSignIn, sleep, now
           page = await readOpen(); // the entries and the profile come in one answer
         }
         const time = now();
-        const wanted = page.entries.filter((entry) => entry.watchedAt >= until && time - entry.watchedAt >= SETTLE_MS);
+        const wanted = entriesSince(page.entries, until).filter((entry) => time - entry.watchedAt >= SETTLE_MS);
         const found = await readProgress(site, [...new Set(wanted.map((entry) => entry.id))], failures);
         // A title started again meanwhile has moved to the top with a new date, and its progress is no longer for this play.
         const moved = new Map();
         if (cursor || wanted.length) for (const entry of (await readOpen()).entries) moved.set(entry.id, entry.watchedAt);
         if (switches.count() !== start) throw new Problem("profile_switched");
-        const times = page.entries.map((entry) => entry.watchedAt);
+        const times = datesOf(page.entries);
         return {
           items: wanted.filter((entry) => (moved.get(entry.id) ?? entry.watchedAt) === entry.watchedAt).map((entry) => buildItem(entry, found.get(entry.id))),
           newest: Math.max(0, ...times),

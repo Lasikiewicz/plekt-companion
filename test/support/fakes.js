@@ -30,7 +30,7 @@ export function fakeNetflix(profiles) {
     if (page.some((play) => play.broken)) return json({ errors: [{ message: "NullPointerException", extensions: { errorType: "UNKNOWN" } }], data: { profile: null } });
     const edges = page.map((play) => ({
       node: {
-        lastWatchedTimeMs: play.at,
+        lastWatchedTimeMs: play.undated ? null : play.at,
         video: { __typename: play.showId ? "Episode" : "Movie", videoId: play.id, title: play.title, ...(play.showId ? { parentShow: { videoId: play.showId, title: play.show } } : {}) },
       },
     }));
@@ -82,7 +82,7 @@ export function fakePrime(profiles, { site: address = PRIME, perPage = 20 } = {}
   const site = { profiles, open: CARA, signedIn: true, switches: 0, requests: [], sent: [], before: null, after: null, pageStatus: 200, answer: null, redirected: false };
   const base = address.includes("amazon.") ? "/gp/video" : "";
   const removal = { REMOVE: { partialURL: "/remove", query: { token: "REMOVAL-SECRET" } } };
-  const raw = (play) => ({ actions: removal, children: [], gti: play.id, time: play.at, titleType: play.type, title: { href: "/detail/x", text: play.title } });
+  const raw = (play) => ({ actions: removal, children: [], gti: play.id, ...(play.undated ? {} : { time: play.at }), titleType: play.type, title: { href: "/detail/x", text: play.title } });
   function widgets(from) {
     const all = [...site.profiles[site.open].plays].sort((a, b) => b.at - a.at);
     const page = all.slice(from, from + perPage);

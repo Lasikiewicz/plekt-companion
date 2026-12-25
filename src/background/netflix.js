@@ -4,6 +4,7 @@
 //   proves which profile is open. Only the settings page does.
 // - Progress is always for the open profile and says nothing about whose it is.
 // - One broken entry makes every page that includes it fail.
+import { datesOf, entriesSince } from "./entries.js";
 import { createPace } from "./pace.js";
 import { Problem } from "../lib/problems.js";
 
@@ -52,7 +53,8 @@ export function parseOpenProfile(html) {
 
 function parseEntry(node) {
   const video = node?.video;
-  if (!Number.isInteger(node?.lastWatchedTimeMs) || !["number", "string"].includes(typeof video?.videoId)) return null;
+  const watchedAt = node?.lastWatchedTimeMs ?? null; // null: Netflix gave no date
+  if ((watchedAt !== null && !Number.isInteger(watchedAt)) || !["number", "string"].includes(typeof video?.videoId)) return null;
   const episode = video.__typename === "Episode" || Boolean(video.parentShow);
   const owner = episode ? video.parentShow : video;
   if (!["number", "string"].includes(typeof owner?.videoId)) return null;
@@ -66,7 +68,7 @@ function parseEntry(node) {
     known: video.__typename === "Episode" || video.__typename === "Movie",
     title,
     episodeTitle: episode && typeof video.title === "string" ? video.title : "",
-    watchedAt: node.lastWatchedTimeMs,
+    watchedAt,
   };
 }
 
@@ -98,6 +100,10 @@ export function buildItem(entry, progress, now) {
   };
   if (entry.episodeTitle) item.episodeTitle = entry.episodeTitle;
   for (const field of ["year", "season", "episode"]) if (progress?.[field] !== undefined) item[field] = progress[field];
+  if (entry.watchedAt === null) {
+    if (progress?.runtime > 0 && progress.offset >= 0) item.progress = Math.min(100, Math.round((progress.offset / progress.runtime) * 1000) / 10);
+    return item;
+  }
   // A position saved before this play began belongs to an earlier one, or to another profile.
   const sessionMs = progress ? progress.date - entry.watchedAt : Number.NaN;
   const usable = progress?.runtime > 0 && progress.offset >= 0 && sessionMs >= 0 && sessionMs <= MAX_SESSION_MS;
@@ -161,6 +167,7 @@ export function createNetflix({ fetch, watchSwitches, sleep, now }) {
     if (profile.guid !== profileId) throw new Problem("profile_switched");
     const entries = page.edges.map((edge) => parseEntry(edge?.node)).filter(Boolean);
     if (page.edges.length && !entries.length) throw new Problem("service_changed", { detail: "history entries" });
+    if (entries.length > 1 && !datesOf(entries).length) throw new Problem("service_changed", { detail: "history dates" });
     if (page.pageInfo.hasNextPage && !page.pageInfo.endCursor) throw new Problem("service_changed", { detail: "history cursor" });
     return { entries, unreadable: page.edges.length - entries.length, next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null, cursor, first };
   }
@@ -254,7 +261,7 @@ export function createNetflix({ fetch, watchSwitches, sleep, now }) {
     }
 
     async function withProgress(page, until, failures, fresh) {
-      const wanted = page.entries.filter((entry) => entry.watchedAt >= until);
+      const wanted = entriesSince(page.entries, until);
       const ids = [...new Set(wanted.map((entry) => entry.progressId))].filter((id) => !seen.has(id) && !fresh.has(id));
       for (const id of ids) {
         const progress = await readProgress(id);
@@ -292,10 +299,11 @@ export function createNetflix({ fetch, watchSwitches, sleep, now }) {
       readBatch: (cursor, until, failures) => guarded(async (fresh) => {
         const page = await readPage(profileId, cursor);
         const items = await withProgress(page, until, failures, fresh);
-        const oldest = page.entries.at(-1)?.watchedAt ?? Infinity;
+        const dates = datesOf(page.entries);
+        const oldest = dates.at(-1) ?? Infinity;
         return {
           items,
-          newest: page.entries[0]?.watchedAt ?? 0,
+          newest: dates[0] ?? 0,
           read: page.entries.length,
           unreadable: page.unreadable,
           gaps: page.gaps,
@@ -309,7 +317,7 @@ export function createNetflix({ fetch, watchSwitches, sleep, now }) {
         for (let count = 0; cursor && count < PAGE_SIZE; count += 1) {
           const page = await readHistory(profileId, cursor, 1);
           if (!page) return null;
-          if (!page.entries.length || page.entries[0].watchedAt < at) break;
+          if (!page.entries.length || datesOf(page.entries)[0] < at) break;
           items.push(...await withProgress(page, 0, failures, fresh));
           cursor = page.next;
         }

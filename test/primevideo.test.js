@@ -314,3 +314,13 @@ test("one service's problem or long import does not stop the other", async () =>
   assert.equal((await run.state.run("netflix")).problem.code, "service_unreachable");
   assert.deepEqual([server.firstSyncs[ANNA].service, server.firstSyncs[CARA].service], ["netflix", "primevideo"]);
 });
+
+test("an entry without a date is sent without one, and a page with none at all means Prime Video changed", async () => {
+  const plays = [primeFilm(1, NOW - 9 * DAY), primeFilm(2, NOW - 9 * DAY - HOUR, { undated: true }), primeFilm(3, NOW - 11 * DAY)];
+  const run = await setUp({ prime: household(plays) });
+  await run.engine.chooseFirstSync("start");
+  assert.deepEqual(run.server.uploads[0].items.map((item) => item.watchedAt), [NOW - 9 * DAY, null, NOW - 11 * DAY]);
+  const changed = await setUp({ prime: household(plays.map((play) => ({ ...play, undated: true }))) });
+  assert.equal(await changed.engine.chooseFirstSync("start"), "service_changed");
+  assert.equal(changed.server.uploads.length, 0);
+});
