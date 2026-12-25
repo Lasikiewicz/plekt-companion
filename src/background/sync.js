@@ -1,13 +1,13 @@
 // One sync: ask Plekt how things stand, send what is waiting, read new history, send that.
 // The browser can stop the worker at any point, so a page's items and the next position are
 // always saved together, and an item leaves the queue only after Plekt has answered for it.
-import { NETFLIX_PATTERN } from "./netflix.js";
+// Each service has its own engine, so a long import or a problem in one never holds up the other.
 import { HistoryChanged, MAX_ITEMS, TooLarge, callPlekt, readStatus } from "./plekt.js";
 import { newScope, scopeKey } from "./state.js";
 import { parseAddress } from "../lib/address.js";
 import { Problem, mayTryAlone, nextTry } from "../lib/problems.js";
+import { sitePattern } from "../lib/services.js";
 
-const SERVICE = "netflix";
 const HOUR = 3_600_000;
 const OVERLAP_MS = 48 * HOUR; // read again each time, because progress can arrive late from a TV
 const KEEP_SENT_MS = 72 * HOUR;
@@ -19,7 +19,8 @@ class Cancelled extends Error {}
 const sentKey = (item) => `${item.serviceItemId}|${item.watchedAt}`;
 const sentValue = (item) => `${item.progress ?? ""}|${item.sessionMs ?? ""}|${item.serviceFinished ? 1 : 0}`;
 
-export function createSync({ state, fetch, hasPermission, netflix, now, client, requests, onChange = () => {} }) {
+/** adapter reads the service: open(profileId, site) gives { readBatch, retryGap, close }. */
+export function createSync({ service, adapter, state, fetch, hasPermission, now, client, requests, onChange = () => {} }) {
   let running = null;
   let generation = 0;
 
@@ -33,13 +34,14 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
   async function context() {
     const mine = generation; // before the settings are read, so a change during that counts too
     const settings = await connect();
-    const { profile } = settings.netflix;
-    if (!settings.netflix.on || !profile) throw new Problem("choose_profile");
-    if (!(await hasPermission(NETFLIX_PATTERN))) throw new Problem("service_permission");
-    const key = scopeKey(settings.base, SERVICE, profile.id);
+    const { on, profile, site } = settings[service];
+    if (!on || !profile) throw new Problem("choose_profile");
+    if (!(await hasPermission(sitePattern(site)))) throw new Problem("service_permission");
+    const key = scopeKey(settings.base, service, profile.id);
     return {
       key,
       profile,
+      site,
       target: { base: settings.base, token: settings.token },
       assertCurrent: () => { if (mine !== generation) throw new Cancelled(); },
       envelope: (historyId, importId) => ({
@@ -47,7 +49,7 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
         historyId,
         ...(importId ? { importId } : {}),
         client: client(),
-        service: SERVICE,
+        service,
         profile: { id: profile.id, name: profile.name },
       }),
     };
@@ -61,9 +63,9 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
     let scope = await state.scope(ctx.key);
     // A replaced history takes the queue, the checkpoints and the first-sync choice with it.
     if (scope?.historyId !== status.historyId) scope = newScope(status.historyId);
-    const first = status.firstSyncs.find((entry) => entry.service === SERVICE && entry.profile?.id === ctx.profile.id) ?? null;
+    const first = status.firstSyncs.find((entry) => entry.service === service && entry.profile?.id === ctx.profile.id) ?? null;
     scope.firstSync = first?.state ?? null;
-    scope.waitingForReview = status.review?.total ?? 0;
+    await state.saveReview(status.review?.total ?? 0);
     ctx.cutoff = first?.cutoff ?? 0;
     if (scope.importId && first?.state !== "importing") {
       // Finished, either here with a lost answer or in another browser that took over.
@@ -132,6 +134,7 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
     try {
       return await read();
     } catch (error) {
+      if (error.restart && scope.pass) scope.pass = { ...scope.pass, cursor: null, read: 0 };
       await save(ctx, scope);
       throw error;
     }
@@ -199,7 +202,7 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
     // This browser's own import continues when its answer was lost. Plekt refuses anyone else's.
     if (scope.firstSync === "importing" && !scope.importId) await beginImport(ctx, scope, false);
     await flush(ctx, scope);
-    const session = netflix.open(ctx.profile.id);
+    const session = adapter.open(ctx.profile.id, ctx.site);
     try {
       const resumed = Boolean(scope.pass);
       await readPass(ctx, scope, session);
@@ -221,7 +224,7 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
   /** Runs one piece of work under the lock and records how it went. */
   async function execute(work) {
     const mine = generation;
-    const before = await state.run();
+    const before = await state.run(service);
     let problem = null;
     try {
       try {
@@ -237,7 +240,7 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
     }
     const time = now();
     const failures = problem ? (before.problem?.code === problem.code ? (before.failures || 0) + 1 : 1) : 0;
-    await state.saveRun({
+    await state.saveRun(service, {
       finishedAt: time,
       failures,
       problem: problem && { code: problem.code, detail: problem.detail, at: time },
@@ -259,7 +262,7 @@ export function createSync({ state, fetch, hasPermission, netflix, now, client, 
       if (running) return running;
       if (alone) {
         const settings = await state.settings();
-        if (!settings.base || !settings.netflix.on || !mayTryAlone(await state.run(), now())) return null;
+        if (!settings.base || !settings[service].on || !mayTryAlone(await state.run(service), now())) return null;
         if (running) return running;
       }
       return locked(syncProfile);

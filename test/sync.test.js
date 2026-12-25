@@ -151,7 +151,7 @@ test("a request that hangs does not hold up a settings change", async () => {
   await run.engine.cancel();
   assert.equal(await sync, null);
   assert.equal(run.server.uploads.length, 0);
-  assert.equal((await run.state.run()).problem, undefined);
+  assert.equal((await run.state.run("netflix")).problem, undefined);
   run.site.before = null;
   assert.equal(await run.engine.sync(), null);
   assert.equal(run.server.stored.size, 3);
@@ -231,7 +231,7 @@ test("each answer from Plekt gives its own message, and the timer waits as long 
     const run = await setUp({ site: household(many(3)) });
     run.server.answer = () => new Response(JSON.stringify(code ? { error: "x", code } : {}), { status, headers: status === 429 ? { "Retry-After": "900" } : {} });
     assert.equal(await run.engine.sync(), expected);
-    const { nextAt } = await run.state.run();
+    const { nextAt } = await run.state.run("netflix");
     assert.equal(nextAt, wait === null ? null : NOW + wait, expected);
     run.server.answer = null;
     run.server.firstSyncs[ANNA] = { state: "skipped", cutoff: NOW };
@@ -239,7 +239,7 @@ test("each answer from Plekt gives its own message, and the timer waits as long 
     assert.equal(await run.engine.sync({ alone: true }), null);
     assert.equal(run.server.calls.length, calls, `${expected}: the timer must wait`);
     assert.equal(await run.engine.sync(), null, `${expected}: Sync now always tries`);
-    assert.equal((await run.state.run()).problem, null);
+    assert.equal((await run.state.run("netflix")).problem, null);
   }
 });
 
@@ -249,7 +249,7 @@ test("the wait grows with each failure and has a limit", async () => {
   const waits = [];
   for (let index = 0; index < 9; index += 1) {
     assert.equal(await run.engine.sync(), "plekt_unreachable");
-    waits.push(((await run.state.run()).nextAt - NOW) / 60_000);
+    waits.push(((await run.state.run("netflix")).nextAt - NOW) / 60_000);
   }
   assert.deepEqual(waits, [5, 10, 20, 40, 80, 160, 320, 360, 360]);
 });

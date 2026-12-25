@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ANNA, BEN, DAY, HOUR, NOW, episode, fakeNetflix, film, setUp } from "./support/fakes.js";
-import { BURST, EVERY_MS, buildItem, parseOpenProfile } from "../src/background/netflix.js";
+import { buildItem, parseOpenProfile } from "../src/background/netflix.js";
+import { BURST, EVERY_MS } from "../src/background/pace.js";
 import { isSwitchPath, watchSwitches } from "../src/background/switches.js";
 
 const household = (anna, ben = []) => fakeNetflix({ [ANNA]: { name: "Anna", plays: anna }, [BEN]: { name: "Ben", plays: ben } });
@@ -85,7 +86,7 @@ test("a changed query id, another answer shape and a signed-out browser are told
   const run = await setUp({ site: household([old(1, 9)]) });
   run.site.queryChanged = true;
   assert.equal(await run.engine.chooseFirstSync("start"), "service_changed");
-  assert.match((await run.state.run()).problem.detail, /PERSISTED_QUERY_NOT_FOUND/);
+  assert.match((await run.state.run("netflix")).problem.detail, /PERSISTED_QUERY_NOT_FOUND/);
   run.site.queryChanged = false;
   const real = run.site.fetch;
   run.site.fetch = async (url, init) => (url.endsWith("/graphql") ? new Response('{"data":{"profile":{"history":[]}}}') : real(url, init));
@@ -167,7 +168,7 @@ test("profile switches are noticed from other requests, not from Companion's own
   let listener;
   let removed = false;
   const webRequest = { onBeforeRequest: { addListener: (added) => { listener = added; }, removeListener: (gone) => { removed = gone === listener; } } };
-  const watch = watchSwitches(webRequest, "chrome-extension://self");
+  const watch = watchSwitches(webRequest, "chrome-extension://self", "netflix", "https://www.netflix.com");
   listener({ url: "https://www.netflix.com/nq/website/memberapi/release/profiles/switch?x=1", initiator: "https://www.netflix.com" });
   listener({ url: "https://www.netflix.com/browse", initiator: "https://www.netflix.com" });
   listener({ url: "https://www.netflix.com/SwitchProfile?tkn=x", initiator: "chrome-extension://self" });
@@ -175,8 +176,8 @@ test("profile switches are noticed from other requests, not from Companion's own
   assert.equal(watch.count(), 2);
   watch.stop();
   assert.ok(removed);
-  for (const path of ["/SignOut", "/login", "/gb/login"]) assert.ok(isSwitchPath(`https://www.netflix.com${path}`), path);
-  for (const path of ["/settings/viewed", "/graphql", "/profiles/manage"]) assert.equal(isSwitchPath(`https://www.netflix.com${path}`), false, path);
+  for (const path of ["/SignOut", "/login", "/gb/login"]) assert.ok(isSwitchPath("netflix", `https://www.netflix.com${path}`), path);
+  for (const path of ["/settings/viewed", "/graphql", "/profiles/manage"]) assert.equal(isSwitchPath("netflix", `https://www.netflix.com${path}`), false, path);
 });
 
 test("a long import keeps to a slow, steady pace", async () => {
@@ -203,7 +204,7 @@ test("when Netflix stops answering, one request is the last and the wait is long
   assert.equal(site.requests.filter((path) => path.endsWith("/metadata")).length, 1);
   const waits = [];
   for (let index = 0; index < 5; index += 1) {
-    const { nextAt } = await run.state.run();
+    const { nextAt } = await run.state.run("netflix");
     waits.push((nextAt - run.clock.now) / 60_000);
     const before = site.requests.length;
     assert.equal(await run.engine.sync({ alone: true }), null);

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isPrivateHost, parseAddress } from "../src/lib/address.js";
-import { PROBLEMS } from "../src/lib/problems.js";
+import { PROBLEMS, messageFor } from "../src/lib/problems.js";
+import { headline } from "../src/lib/page.js";
 import { summary } from "../src/lib/summary.js";
 import { newScope } from "../src/background/state.js";
 
@@ -27,16 +28,34 @@ test("every problem has a message and a known retry rule", () => {
   for (const [code, { auto, text }] of Object.entries(PROBLEMS)) {
     assert.ok(["always", "backoff", "daily", "never"].includes(auto), code);
     assert.ok(text.length > 10, code);
+    assert.doesNotMatch(messageFor(code, "Prime Video"), /Netflix|[{}]/, code);
   }
 });
 
 test("the copied details hold no token, address, title, profile name or id", () => {
   const scope = { ...newScope("secret-history"), queue: [{ historyId: "secret-history", item: { title: "Secret Film", serviceItemId: "987654" } }], failures: { 987654: 1 }, gaps: [{ at: 1, triedAt: 1 }] };
   const text = summary({
-    version: "0.1.0", userAgent: "Browser", now: 1e12, scope,
-    settings: { base: "https://secret.example/u/secretuser", token: "plkc_secret", interval: 60, netflix: { on: true, profile: { id: "SECRETID", name: "Secretname" } } },
-    run: { problem: { code: "service_changed", detail: "history 400", at: 1e12 }, failures: 2 },
+    version: "0.1.0", userAgent: "Browser", now: 1e12,
+    settings: { base: "https://secret.example/u/secretuser", token: "plkc_secret", interval: 60, netflix: { on: true, profile: { id: "SECRETID", name: "Secretname" } }, primevideo: { on: true, site: "https://www.amazon.co.uk", profile: { id: "SECRETID2", name: "Secretname" } } },
+    services: ["netflix", "primevideo"].map((service) => ({ service, scope, run: { problem: { code: "service_changed", detail: "history 400", at: 1e12 }, failures: 2 } })),
   });
   assert.doesNotMatch(text, /secret|987654/i);
-  assert.match(text, /service_changed \(history 400\)/);
+  assert.equal(text.match(/service_changed \(history 400\)/g).length, 2);
+  assert.match(text, /Prime Video: on, www\.amazon\.co\.uk/);
+});
+
+test("the status names each service that is on, and says a shared problem once", () => {
+  const off = { on: false, totals: null };
+  const fine = { on: true, lastSyncAt: 1, totals: { accepted: 2 } };
+  const failing = (code) => ({ ...fine, problem: { code } });
+  const status = (netflix, primevideo) => headline({ connected: true, services: { netflix, primevideo } });
+  assert.deepEqual(status(off, off).lines, ["Turn on a service to start."]);
+  assert.equal(status(fine, off).title, "Up to date");
+  assert.doesNotMatch(status(fine, off).lines[0], /^Netflix:/);
+  const mixed = status(failing("service_unreachable"), fine);
+  assert.equal(mixed.title, "Waiting to try again");
+  assert.match(mixed.lines[0], /^Netflix: Netflix is not answering/);
+  assert.match(mixed.lines[1], /^Prime Video: Last synced/);
+  assert.equal(status({ ...fine, running: true }, failing("sign_in_again")).title, "Needs your attention");
+  assert.equal(status(failing("plekt_token"), failing("plekt_token")).lines.length, 1);
 });

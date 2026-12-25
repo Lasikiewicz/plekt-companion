@@ -4,21 +4,16 @@
 //   proves which profile is open. Only the settings page does.
 // - Progress is always for the open profile and says nothing about whose it is.
 // - One broken entry makes every page that includes it fail.
+import { createPace } from "./pace.js";
 import { Problem } from "../lib/problems.js";
 
 const SITE = "https://www.netflix.com";
-export const NETFLIX_PATTERN = `${SITE}/*`;
 const HISTORY_QUERY = { id: "d17f5a15-6eff-464c-8099-1a1fe5a4d82c", version: 102 };
 const PAGE_SIZE = 50;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const MAX_SESSION_MS = 7 * DAY;
 const TIMEOUT_MS = 30_000;
-// Netflix cuts off a signed-in browser for a long while when it is asked too much. That happened at about
-// 6 requests a second for 9 minutes; its limit is not known. So every request goes through one slow line:
-// a short burst for an everyday sync or a click, then one request every 5 seconds.
-export const BURST = 10;
-export const EVERY_MS = 5000;
 const FIRST_DATE = Date.UTC(2007, 0, 1); // Netflix had no streaming before this
 // A title that was just started may have no saved position yet, so it waits for a later sync.
 const SETTLE_MS = 6 * HOUR;
@@ -114,14 +109,7 @@ export function buildItem(entry, progress, now) {
 
 /** watchSwitches() starts watching for profile switches and returns { count(), stop() }. */
 export function createNetflix({ fetch, watchSwitches, sleep, now }) {
-  let allowance = BURST;
-  let countedAt = now();
-  async function takeTurn() {
-    const time = now();
-    allowance = Math.min(BURST, allowance + Math.max(0, time - countedAt) / EVERY_MS) - 1;
-    countedAt = time;
-    if (allowance < 0) await sleep(-allowance * EVERY_MS);
-  }
+  const takeTurn = createPace({ sleep, now });
 
   async function request(path, init = {}) {
     await takeTurn();

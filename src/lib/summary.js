@@ -1,4 +1,6 @@
 // The text behind "Copy details". It must never hold a token, address, title, profile name or id.
+import { SERVICES } from "./services.js";
+
 const DAY = 86_400_000;
 
 function age(time, now) {
@@ -7,13 +9,12 @@ function age(time, now) {
   return minutes < 120 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
 }
 
-export function summary({ version, userAgent, settings, run, scope, now }) {
+const counts = (values) => Object.entries(values).map(([name, count]) => `${name} ${count}`).join(", ");
+
+function serviceLines({ service, run, scope }, { on, site }, now) {
+  const { name, sites } = SERVICES[service];
   const lines = [
-    `Plekt Companion ${version}`,
-    userAgent,
-    `Plekt: ${settings.base ? `${new URL(settings.base).protocol.slice(0, -1)}${/\/u\//.test(settings.base) ? ", user address" : ""}` : "not connected"}`,
-    `Interval: ${settings.interval} min`,
-    `Netflix: ${settings.netflix.on ? "on" : "off"}`,
+    `${name}: ${on ? "on" : "off"}${on && sites.length > 1 ? `, ${new URL(site).hostname}` : ""}`,
     `Problem: ${run.problem ? `${run.problem.code}${run.problem.detail ? ` (${run.problem.detail})` : ""}, ${age(run.problem.at, now)}, ${run.failures} in a row` : "none"}`,
   ];
   if (scope) {
@@ -22,10 +23,21 @@ export function summary({ version, userAgent, settings, run, scope, now }) {
       `First sync: ${scope.firstSync ?? "not chosen"}${scope.importId ? ", running here" : ""}`,
       `Waiting to send: ${scope.queue.length}`,
       `Reading: ${scope.pass ? `${scope.pass.read} entries so far` : "complete"}`,
-      `Answers: ${Object.entries(scope.totals).map(([name, count]) => `${name} ${count}`).join(", ")}`,
-      `Refused because: ${Object.entries(scope.rejectedReasons).map(([name, count]) => `${name} ${count}`).join(", ") || "nothing"}`,
-      `Broken Netflix entries: ${scope.gaps.map((gap) => `${Math.round((now - gap.at) / DAY)} days old`).join(", ") || "none"}`,
+      `Answers: ${counts(scope.totals)}`,
+      `Refused because: ${counts(scope.rejectedReasons) || "nothing"}`,
+      `Broken entries: ${scope.gaps.map((gap) => `${Math.round((now - gap.at) / DAY)} days old`).join(", ") || "none"}`,
     );
   }
-  return lines.join("\n");
+  return ["", ...lines];
+}
+
+/** services is a list of { service, run, scope }. */
+export function summary({ version, userAgent, settings, services, now }) {
+  return [
+    `Plekt Companion ${version}`,
+    userAgent,
+    `Plekt: ${settings.base ? `${new URL(settings.base).protocol.slice(0, -1)}${/\/u\//.test(settings.base) ? ", user address" : ""}` : "not connected"}`,
+    `Interval: ${settings.interval} min`,
+    ...services.flatMap((entry) => serviceLines(entry, settings[entry.service], now)),
+  ].join("\n");
 }

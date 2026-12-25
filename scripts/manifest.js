@@ -15,7 +15,7 @@ export function manifestFor(browser) {
     name: "Plekt Companion",
     short_name: "Companion",
     version,
-    description: "Sends your Netflix history to your own Plekt server.",
+    description: "Sends your Netflix and Prime Video history to your own Plekt server.",
     homepage_url: "https://github.com/Lasikiewicz/plekt-companion",
     icons,
     action: { default_title: "Plekt Companion", default_popup: "popup/popup.html", default_icon: icons },

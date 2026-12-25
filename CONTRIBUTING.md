@@ -28,8 +28,10 @@ Run `npm run build` first, and again after each change.
 | --- | --- |
 | `src/` | What the browser runs. Plain JavaScript modules, no bundler |
 | `src/background/worker.js` | Browser events, the timer and requests from the pages |
-| `src/background/sync.js` | One sync: queue, checkpoints and first sync |
-| `src/background/netflix.js`, `switches.js` | Reading Netflix, and noticing profile switches |
+| `src/background/sync.js` | One sync: queue, checkpoints and first sync. Each service has its own engine |
+| `src/background/netflix.js`, `primevideo.js` | Reading each service |
+| `src/background/pace.js`, `switches.js` | The slow pace, and noticing profile switches and sign-in pages |
+| `src/lib/services.js` | The names and addresses of the services |
 | `src/background/plekt.js`, `state.js` | Calls to Plekt, and what is stored |
 | `src/lib/` | Address rules, messages and other code shared with the pages |
 | `src/popup/`, `src/options/` | Toolbar popup and settings page |
@@ -43,6 +45,7 @@ Run `npm run build` first, and again after each change.
 - The browser can stop the worker at any moment. Save items and the next position in one write.
 - Which plays count, and what is sent on, is decided by Plekt. The upload contract is `docs/companion.md` in the Plekt
   repository.
+- Every request to a service goes through its slow line in `pace.js`, one at a time. Never repeat one that got no answer.
 - Load no remote code.
 - The version lives only in `package.json`.
 - Never commit real tokens, cookies, account ids or watch history, including in test data.

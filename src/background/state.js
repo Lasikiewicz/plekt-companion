@@ -1,11 +1,15 @@
 // What is kept in storage.local. Never storage.sync, which would upload the token to the browser's maker.
-//   settings               address, token, interval and the pinned profile
-//   run                    how the last sync went, and when the timer may try again
+//   settings               address, token, interval, and for each service its site and pinned profile
+//   run|service            how the last sync went, and when the timer may try again
+//   review                 how many items wait for review in Plekt, from all services together
 //   scope|address|service|profile
 //                          queue and checkpoints. The address names the Plekt user, so changing the
 //                          address, user, service or profile never sends an old queue somewhere else.
+import { SERVICES, SERVICE_IDS } from "../lib/services.js";
+
 export const INTERVALS = [60, 180, 360, 1440];
-export const DEFAULT_SETTINGS = { base: "", token: "", interval: 180, netflix: { on: false, profile: null } };
+const serviceDefaults = Object.fromEntries(SERVICE_IDS.map((id) => [id, { on: false, profile: null, site: SERVICES[id].sites[0] }]));
+export const DEFAULT_SETTINGS = { base: "", token: "", interval: 180, ...serviceDefaults };
 
 export const scopeKey = (base, service, profileId) => `scope|${base}|${service}|${profileId}`;
 
@@ -21,7 +25,6 @@ export const newScope = (historyId) => ({
   totals: { accepted: 0, below_threshold: 0, duplicate: 0, ignored: 0, rejected: 0, unreadable: 0 },
   rejectedReasons: {},
   firstSync: null,
-  waitingForReview: 0,
   lastSyncAt: 0,
 });
 
@@ -29,11 +32,14 @@ export function createState(area) {
   return {
     async settings() {
       const { settings } = await area.get("settings");
-      return { ...DEFAULT_SETTINGS, ...settings, netflix: { ...DEFAULT_SETTINGS.netflix, ...settings?.netflix } };
+      const services = SERVICE_IDS.map((id) => [id, { ...DEFAULT_SETTINGS[id], ...settings?.[id] }]);
+      return { ...DEFAULT_SETTINGS, ...settings, ...Object.fromEntries(services) };
     },
     saveSettings: (settings) => area.set({ settings }),
-    run: async () => (await area.get("run")).run ?? {},
-    saveRun: (run) => area.set({ run }),
+    run: async (service) => (await area.get(`run|${service}`))[`run|${service}`] ?? {},
+    saveRun: (service, run) => area.set({ [`run|${service}`]: run }),
+    review: async () => (await area.get("review")).review ?? 0,
+    saveReview: (review) => area.set({ review }),
     scope: async (key) => (await area.get(key))[key] ?? null,
     saveScope: (key, scope) => area.set({ [key]: scope }),
     clear: () => area.clear(),

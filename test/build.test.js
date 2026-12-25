@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "../scripts/build.js";
 import { BROWSERS, manifestFor } from "../scripts/manifest.js";
+import { SERVICE_IDS } from "../src/lib/services.js";
 
 const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "plekt-companion-build-"));
 test.after(() => fs.rmSync(outDir, { recursive: true, force: true }));
@@ -48,10 +49,22 @@ test("Firefox keeps its add-on id and says what is sent", () => {
   assert.deepEqual(gecko.data_collection_permissions, { required: ["authenticationInfo", "websiteContent"] });
 });
 
-test("every id the page scripts look up exists in their page", () => {
-  for (const page of ["options", "popup"]) {
-    const read = (extension) => fs.readFileSync(new URL(`../src/${page}/${page}.${extension}`, import.meta.url), "utf8");
-    const ids = new Set([...read("html").matchAll(/ id="(\w+)"/g)].map((match) => match[1]));
-    for (const [, id] of read("js").matchAll(/(?:byId|setText|send)\((?:event\.currentTarget, |button, |byId\("\w+"\), )?"(\w+)"/g)) assert.ok(ids.has(id), `${page}: ${id}`);
+test("every id and part the page scripts look up exists in their page", () => {
+  const read = (file) => fs.readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+  const named = (html, attribute) => new Set([...html.matchAll(new RegExp(` ${attribute}="(\\w+)"`, "g"))].map((match) => match[1]));
+  for (const [page, files] of [["options", ["options/options.js", "options/service.js", "lib/page.js"]], ["popup", ["popup/popup.js", "lib/page.js"]]]) {
+    const ids = named(read(`${page}/${page}.html`), "id");
+    for (const file of files) {
+      for (const [, id] of read(file).matchAll(/(?:byId|setText|send)\((?:event\.currentTarget, |button, |byId\("\w+"\), )?"(\w+)"/g)) assert.ok(ids.has(id), `${file}: ${id}`);
+    }
   }
+  const parts = named(read("options/options.html"), "data-part");
+  const script = read("options/service.js");
+  const used = [...script.matchAll(/parts\.(\w+)|(?:click|show)\("(\w+)"/g)].map((match) => match[1] ?? match[2]);
+  assert.ok(used.length > 30);
+  for (const part of used) assert.ok(parts.has(part), part);
+});
+
+test("every service has its icon", () => {
+  for (const service of SERVICE_IDS) assert.ok(fs.existsSync(new URL(`../src/icons/${service}.svg`, import.meta.url)), service);
 });

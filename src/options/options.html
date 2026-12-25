@@ -68,60 +68,17 @@
 
     <section id="services" class="card" aria-labelledby="servicesTitle" hidden>
       <div class="card-head"><h2 id="servicesTitle">Services</h2><span class="muted">What this browser reads</span></div>
-      <div class="item">
-        <div class="row">
-          <img src="../icons/netflix.svg" alt="" width="20" height="20" />
-          <div class="grow">
-            <h3 id="netflixTitle">Netflix</h3>
-            <p id="profile" class="muted"></p>
-          </div>
-          <button id="netflixSwitch" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="netflixTitle"></button>
-        </div>
-        <div id="profileConfirm" class="more choice" hidden>
-          <p>Netflix is open on <b id="openProfile"></b>. Only this profile will be sent.</p>
-          <div class="actions"><button id="useProfile" class="primary" type="button">Sync this profile</button><button id="profileCancel" type="button">Cancel</button></div>
-        </div>
-        <div id="firstSync" class="more choice" hidden>
-          <h4>Your existing Netflix history</h4>
-          <p class="muted">Import it to add what this profile has already watched to Plekt. Those watches are not sent to Trakt or Simkl. Plekt may later mark titles you own as watched on your media servers. Netflix lists only the latest watch of each title. Netflix is read slowly so it does not block you. A long history can take a few hours; you can keep using the browser, and closing it only pauses the import.</p>
-          <div class="actions">
-            <button id="import" class="primary" type="button">Import existing history</button>
-            <button id="skip" type="button">Start from now</button>
-          </div>
-        </div>
-        <div id="takeover" class="more choice" hidden>
-          <h4>Another browser is importing this profile</h4>
-          <p class="muted">Take over if that browser is no longer running. Its import stops, and this browser starts again from the beginning. Nothing is added twice.</p>
-          <div class="actions"><button id="takeoverButton" class="primary" type="button">Take over the import</button></div>
-        </div>
-        <div id="netflixActions" class="more actions" hidden>
-          <button id="changeProfile" type="button">Change profile</button>
-        </div>
-        <p id="netflixMessage" class="more message" role="status" hidden></p>
-      </div>
+      <div id="serviceRows" class="stack"></div>
       <div id="intervalRow" class="item row" hidden>
         <label class="grow" for="interval">Check for new watches</label>
         <select id="interval"></select>
       </div>
+      <p id="servicesMessage" class="message" role="status" hidden></p>
     </section>
 
     <details class="card">
       <summary><h2>Details and help</h2><span id="skipped" class="muted"></span></summary>
-      <div id="numbers" class="item" hidden>
-        <dl class="facts">
-          <div><dt>Sent to Plekt</dt><dd id="accepted"></dd></div>
-          <div><dt>Not watched far enough</dt><dd id="below"></dd></div>
-          <div><dt>Already in Plekt</dt><dd id="duplicate"></dd></div>
-          <div id="refusedRow"><dt>Refused or unreadable</dt><dd id="refused"></dd></div>
-          <div id="queuedRow"><dt>Waiting to send</dt><dd id="queued"></dd></div>
-        </dl>
-        <p id="gaps" class="more muted" hidden></p>
-        <div class="more actions"><button id="again" type="button">Import history again</button></div>
-        <div id="againConfirm" class="more choice" hidden>
-          <p>This reads the whole Netflix history again. Watches that are already in Plekt are not added twice.</p>
-          <div class="actions"><button id="againYes" class="primary" type="button">Read it all again</button><button id="againNo" type="button">Cancel</button></div>
-        </div>
-      </div>
+      <div id="numbers" class="stack"></div>
       <div class="item">
         <div class="row">
           <div class="grow">
@@ -134,5 +91,66 @@
       </div>
       <p id="version" class="muted version"></p>
     </details>
+
+    <!-- One of each per service. service.js finds the parts by their data-part. -->
+    <template id="serviceTemplate">
+      <div class="item">
+        <div class="row">
+          <img data-part="icon" alt="" width="20" height="20" />
+          <div class="grow">
+            <h3 data-part="name"></h3>
+            <p data-part="profile" class="muted"></p>
+          </div>
+          <button data-part="switch" class="switch" type="button" role="switch" aria-checked="false"></button>
+        </div>
+        <p data-part="problem" class="more message" hidden></p>
+        <a data-part="historyLink" class="more link" target="_blank" rel="noreferrer" hidden></a>
+        <label data-part="siteRow" class="more row" hidden>
+          <span class="grow">Address you use</span>
+          <select data-part="site"></select>
+        </label>
+        <div data-part="profileConfirm" class="more choice" hidden>
+          <p><span data-part="openOn"></span> <b data-part="openProfile"></b>. Only this profile will be sent.</p>
+          <div class="actions"><button data-part="useProfile" class="primary" type="button">Sync this profile</button><button data-part="profileCancel" type="button">Cancel</button></div>
+        </div>
+        <div data-part="firstSync" class="more choice" hidden>
+          <h4 data-part="firstSyncTitle"></h4>
+          <p data-part="firstSyncText" class="muted"></p>
+          <div class="actions">
+            <button data-part="import" class="primary" type="button">Import existing history</button>
+            <button data-part="skip" type="button">Start from now</button>
+          </div>
+        </div>
+        <div data-part="takeover" class="more choice" hidden>
+          <h4>Another browser is importing this profile</h4>
+          <p class="muted">Take over if that browser is no longer running. Its import stops, and this browser starts again from the beginning. Nothing is added twice.</p>
+          <div class="actions"><button data-part="takeoverButton" class="primary" type="button">Take over the import</button></div>
+        </div>
+        <div data-part="actions" class="more actions" hidden>
+          <button data-part="tryNow" type="button" hidden>Try now</button>
+          <button data-part="changeProfile" type="button">Change profile</button>
+        </div>
+        <p data-part="message" class="more message" role="status" hidden></p>
+      </div>
+    </template>
+    <template id="numbersTemplate">
+      <div class="item">
+        <h3 data-part="numbersName"></h3>
+        <dl class="facts">
+          <div><dt>Sent to Plekt</dt><dd data-part="accepted"></dd></div>
+          <div><dt>Not watched far enough</dt><dd data-part="below"></dd></div>
+          <div><dt>Already in Plekt</dt><dd data-part="duplicate"></dd></div>
+          <div data-part="ignoredRow"><dt>Trailers and older watches left out</dt><dd data-part="ignored"></dd></div>
+          <div data-part="refusedRow"><dt>Refused or unreadable</dt><dd data-part="refused"></dd></div>
+          <div data-part="queuedRow"><dt>Waiting to send</dt><dd data-part="queued"></dd></div>
+        </dl>
+        <p data-part="gaps" class="more muted" hidden></p>
+        <div class="more actions"><button data-part="again" type="button">Import history again</button></div>
+        <div data-part="againConfirm" class="more choice" hidden>
+          <p data-part="againText"></p>
+          <div class="actions"><button data-part="againYes" class="primary" type="button">Read it all again</button><button data-part="againNo" type="button">Cancel</button></div>
+        </div>
+      </div>
+    </template>
   </body>
 </html>

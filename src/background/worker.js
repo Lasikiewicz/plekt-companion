@@ -1,31 +1,24 @@
-// The background worker: the only part that talks to Plekt and Netflix. Browsers stop it at any
+// The background worker: the only part that talks to Plekt and the services. Browsers stop it at any
 // time, so nothing is kept in memory alone.
-import { NETFLIX_PATTERN, createNetflix } from "./netflix.js";
+import { createNetflix } from "./netflix.js";
 import { readStatus } from "./plekt.js";
+import { createPrimeVideo } from "./primevideo.js";
 import { DEFAULT_SETTINGS, INTERVALS, createState, scopeKey } from "./state.js";
 import { createSync } from "./sync.js";
-import { watchSwitches } from "./switches.js";
+import { watchSignIn, watchSwitches } from "./switches.js";
 import { parseAddress } from "../lib/address.js";
 import { summary } from "../lib/summary.js";
-import { PROBLEMS, Problem } from "../lib/problems.js";
+import { PROBLEMS, Problem, isServiceWait, messageFor } from "../lib/problems.js";
+import { SERVICES, SERVICE_IDS, sitePattern } from "../lib/services.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const ownOrigin = new URL(api.runtime.getURL("")).origin;
 const { version } = api.runtime.getManifest();
 const browserName = ownOrigin.startsWith("moz-") ? "firefox" : "chrome";
 const TIMER = "sync";
-const RESUME = "resume"; // set while a sync runs, so one that was cut off carries on
-const RETRY = "retry";
+const resumeAlarm = (service) => `resume|${service}`; // set while a sync runs, so one that was cut off carries on
+const retryAlarm = (service) => `retry|${service}`;
 
-let stopped = new AbortController();
-const requests = { stop: () => stopped.abort(), start: () => { stopped = new AbortController(); } };
-const doFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.any([init.signal, stopped.signal]) });
-// Ends early when the sync is stopped, so the user does not wait for it.
-const sleep = (ms) => new Promise((resolve) => {
-  if (stopped.signal.aborted) { resolve(); return; }
-  setTimeout(resolve, ms);
-  stopped.signal.addEventListener("abort", resolve, { once: true });
-});
 const now = () => Date.now();
 const hasPermission = (pattern) => api.permissions.contains({ origins: [pattern] });
 const client = () => ({ version, browser: browserName, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
@@ -34,37 +27,68 @@ const state = createState(api.storage.local);
 // Chrome only: keeps the token away from content scripts, should there ever be any.
 api.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })?.catch(() => {});
 
-const netflix = createNetflix({ fetch: doFetch, sleep, now, watchSwitches: () => watchSwitches(api.webRequest, ownOrigin) });
 const notifyPages = () => { api.runtime.sendMessage({ type: "changed" }).catch(() => {}); };
-const engine = createSync({ state, fetch: doFetch, hasPermission, netflix, now, client, requests, onChange: notifyPages });
+
+/** One service's adapter and engine. Stopping one service leaves the requests of the others alone. */
+function createService(service, createAdapter) {
+  let stopped = new AbortController();
+  const requests = { stop: () => stopped.abort(), start: () => { stopped = new AbortController(); } };
+  const doFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.any([init.signal, stopped.signal]) });
+  // Ends early when the sync is stopped, so the user does not wait for it.
+  const sleep = (ms) => new Promise((resolve) => {
+    if (stopped.signal.aborted) { resolve(); return; }
+    setTimeout(resolve, ms);
+    stopped.signal.addEventListener("abort", resolve, { once: true });
+  });
+  const adapter = createAdapter({
+    fetch: doFetch, sleep, now,
+    watchSwitches: (site = SERVICES[service].sites[0]) => watchSwitches(api.webRequest, ownOrigin, service, site),
+    watchSignIn: (site) => watchSignIn(api.webRequest, ownOrigin, site),
+  });
+  return { adapter, engine: createSync({ service, adapter, state, fetch: doFetch, hasPermission, now, client, requests, onChange: notifyPages }) };
+}
+const running = { netflix: createService("netflix", createNetflix), primevideo: createService("primevideo", createPrimeVideo) };
+const engineOf = (service) => running[service].engine;
+const plektFetch = (url, init) => fetch(url, init);
 
 async function markIcon() {
-  const { problem } = await state.run();
-  const attention = Boolean(problem && PROBLEMS[problem.code]?.attention);
+  const runs = await Promise.all(SERVICE_IDS.map((service) => state.run(service)));
+  const attention = runs.some(({ problem }) => problem && PROBLEMS[problem.code]?.attention);
   await api.action.setBadgeText({ text: attention ? "!" : "" });
   await api.action.setBadgeBackgroundColor({ color: "#b3261e" });
 }
 
 /** Runs a sync and keeps the worker awake until it ends. */
-async function whileAwake(work) {
-  await api.alarms.create(RESUME, { periodInMinutes: 1 });
+async function whileAwake(service, work) {
+  const engine = engineOf(service);
+  await api.alarms.create(resumeAlarm(service), { periodInMinutes: 1 });
   const awake = setInterval(() => { api.runtime.getPlatformInfo(); }, 20_000);
   try {
-    return await work();
+    return await work(engine);
   } finally {
     clearInterval(awake);
     if (!engine.isRunning()) {
-      await api.alarms.clear(RESUME);
-      const { nextAt } = await state.run();
-      if (nextAt) await api.alarms.create(RETRY, { when: nextAt });
-      else await api.alarms.clear(RETRY);
+      await api.alarms.clear(resumeAlarm(service));
+      const { nextAt } = await state.run(service);
+      if (nextAt) await api.alarms.create(retryAlarm(service), { when: nextAt });
+      else await api.alarms.clear(retryAlarm(service));
       await markIcon();
       notifyPages();
     }
   }
 }
 
-const sync = (alone = false) => whileAwake(() => engine.sync({ alone }));
+const syncOne = (service, alone = false) => whileAwake(service, (engine) => engine.sync({ alone }));
+const syncAll = (alone) => Promise.all(SERVICE_IDS.map((service) => syncOne(service, alone)));
+
+/** Sync now. A service that may be limiting this browser is left to wait while another one can be read. */
+async function syncNow() {
+  const settings = await state.settings();
+  const on = SERVICE_IDS.filter((service) => settings[service].on);
+  const runs = await Promise.all(on.map((service) => state.run(service)));
+  const free = on.filter((_, index) => !isServiceWait(runs[index], now()));
+  await Promise.all((free.length ? free : on).map((service) => syncOne(service)));
+}
 
 async function setTimer() {
   const { interval } = await state.settings();
@@ -72,43 +96,53 @@ async function setTimer() {
   if (current?.periodInMinutes !== interval) await api.alarms.create(TIMER, { delayInMinutes: Math.min(interval, 1), periodInMinutes: interval });
 }
 
-/** Saves new settings, stops a sync that still uses the old ones, and forgets the old problem. */
-async function changeSettings(change) {
+/**
+ * Saves new settings, stops the syncs that still use the old ones, and forgets their old problems. A wait
+ * for a service that may be limiting this browser stays, unless that service itself was changed.
+ */
+async function changeSettings(change, services = SERVICE_IDS) {
   await state.saveSettings({ ...(await state.settings()), ...change });
-  await engine.cancel();
-  await state.saveRun({});
+  await Promise.all(services.map((service) => engineOf(service).cancel()));
+  for (const service of services) {
+    if (change[service] || !isServiceWait(await state.run(service), now())) await state.saveRun(service, {});
+  }
   await setTimer();
   await markIcon();
+  notifyPages();
+}
+
+async function viewOf(service, settings, connected) {
+  const { profile, on, site } = settings[service];
+  const scope = connected && profile ? await state.scope(scopeKey(settings.base, service, profile.id)) : null;
+  const run = await state.run(service);
+  return {
+    on,
+    site,
+    profileName: profile ? profile.name || "Unnamed profile" : "",
+    running: engineOf(service).isRunning(),
+    problem: run.problem ?? null,
+    nextAt: run.nextAt ?? null,
+    firstSync: scope?.firstSync ?? null,
+    read: scope?.pass?.read ?? 0,
+    queued: scope?.queue.length ?? 0,
+    gaps: scope?.gaps.map((gap) => gap.at) ?? [],
+    totals: scope?.totals ?? null,
+    lastSyncAt: scope?.lastSyncAt ?? 0,
+  };
 }
 
 async function view() {
   const settings = await state.settings();
-  const { profile, on } = settings.netflix;
   const connected = Boolean(settings.base && settings.token);
-  const scope = connected && profile ? await state.scope(scopeKey(settings.base, "netflix", profile.id)) : null;
-  const run = await state.run();
-  return {
-    version,
-    connected,
-    base: settings.base,
-    interval: settings.interval,
-    intervals: INTERVALS,
-    running: engine.isRunning(),
-    problem: run.problem ?? null,
-    nextAt: run.nextAt ?? null,
-    netflix: {
-      on,
-      profileName: profile ? profile.name || "Unnamed profile" : "",
-      firstSync: scope?.firstSync ?? null,
-      importing: Boolean(scope?.importId),
-      read: scope?.pass?.read ?? 0,
-      queued: scope?.queue.length ?? 0,
-      gaps: scope?.gaps.map((gap) => gap.at) ?? [],
-      totals: scope?.totals ?? null,
-      waitingForReview: scope?.waitingForReview ?? 0,
-      lastSyncAt: scope?.lastSyncAt ?? 0,
-    },
-  };
+  const services = {};
+  for (const service of SERVICE_IDS) services[service] = await viewOf(service, settings, connected);
+  return { version, connected, base: settings.base, interval: settings.interval, intervals: INTERVALS, waitingForReview: await state.review(), services };
+}
+
+/** The service and site a page asked about. Both come from fixed lists. */
+function chosen({ service, site }) {
+  if (!SERVICE_IDS.includes(service)) throw new Problem("unexpected", { detail: "service" });
+  return { service, site: SERVICES[service].sites.includes(site) ? site : SERVICES[service].sites[0] };
 }
 
 const actions = {
@@ -121,54 +155,58 @@ const actions = {
     const secret = String(token || "").trim() || (saved.base === parsed.base ? saved.token : "");
     if (!secret) return { error: "Paste the token from Plekt." };
     if (!(await hasPermission(parsed.pattern))) throw new Problem("plekt_permission");
-    await readStatus(doFetch, { base: parsed.base, token: secret }, version);
+    const status = await readStatus(plektFetch, { base: parsed.base, token: secret }, version);
+    await state.saveReview(status.review?.total ?? 0);
     await changeSettings({ base: parsed.base, token: secret });
-    if (saved.netflix.on) void sync();
+    void syncAll(true);
   },
   async disconnect() {
-    await engine.cancel();
+    await Promise.all(SERVICE_IDS.map((service) => engineOf(service).cancel()));
     await state.clear();
     await changeSettings(DEFAULT_SETTINGS);
   },
-  async readProfile() {
-    if (!(await hasPermission(NETFLIX_PATTERN))) throw new Problem("service_permission");
-    return { profile: await netflix.readOpenProfile() };
+  async readProfile(message) {
+    const { service, site } = chosen(message);
+    if (!(await hasPermission(sitePattern(site)))) throw new Problem("service_permission");
+    return { profile: await running[service].adapter.readOpenProfile(site) };
   },
-  async chooseProfile({ profile }) {
+  async chooseProfile(message) {
+    const { service, site } = chosen(message);
     // Read again, so the profile that is pinned is the one that is open now.
-    const open = await netflix.readOpenProfile();
-    if (open.id !== profile?.id) return { error: "Netflix has moved to another profile. Check it again." };
-    await changeSettings({ netflix: { on: true, profile: open } });
-    void sync();
+    const open = await running[service].adapter.readOpenProfile(site);
+    if (open.id !== message.profile?.id) return { error: `${SERVICES[service].name} has moved to another profile. Check it again.` };
+    await changeSettings({ [service]: { on: true, profile: open, site } }, [service]);
+    void syncOne(service);
   },
-  async stopNetflix() {
-    await changeSettings({ netflix: { on: false, profile: null } });
+  async stopService(message) {
+    const { service, site } = chosen(message);
+    await changeSettings({ [service]: { on: false, profile: null, site } }, [service]);
   },
   async setInterval({ interval }) {
     if (!INTERVALS.includes(interval)) return { error: "Choose one of the listed times." };
     await state.saveSettings({ ...(await state.settings()), interval });
     await setTimer();
   },
-  async sync() { void sync(); },
-  async firstSync({ action, takeover }) {
-    void whileAwake(() => engine.chooseFirstSync(action === "skip" ? "skip" : "start", takeover === true));
+  /** With a service, only that one. */
+  async sync(message) { void (message.service ? syncOne(chosen(message).service) : syncNow()); },
+  async firstSync({ action, takeover, ...message }) {
+    void whileAwake(chosen(message).service, (engine) => engine.chooseFirstSync(action === "skip" ? "skip" : "start", takeover === true));
   },
   /** Brings the review count up to date when the popup opens. */
   async refresh() {
     const settings = await state.settings();
-    const { profile } = settings.netflix;
-    if (!settings.base || !profile || engine.isRunning() || (await state.run()).problem) return;
-    const key = scopeKey(settings.base, "netflix", profile.id);
-    const status = await readStatus(doFetch, settings, version).catch(() => null);
-    const scope = await state.scope(key);
-    if (!status || !scope || engine.isRunning() || scope.historyId !== status.historyId) return;
-    await state.saveScope(key, { ...scope, waitingForReview: status.review?.total ?? 0 });
+    if (!settings.base || !settings.token || !(await hasPermission(parseAddress(settings.base).pattern))) return;
+    const status = await readStatus(plektFetch, settings, version).catch(() => null);
+    if (status && (await state.settings()).base === settings.base) await state.saveReview(status.review?.total ?? 0);
   },
   async summary() {
     const settings = await state.settings();
-    const { profile } = settings.netflix;
-    const scope = profile ? await state.scope(scopeKey(settings.base, "netflix", profile.id)) : null;
-    return { text: summary({ version, userAgent: navigator.userAgent, settings, run: await state.run(), scope, now: now() }) };
+    const services = [];
+    for (const service of SERVICE_IDS) {
+      const { profile } = settings[service];
+      services.push({ service, run: await state.run(service), scope: profile ? await state.scope(scopeKey(settings.base, service, profile.id)) : null });
+    }
+    return { text: summary({ version, userAgent: navigator.userAgent, settings, services, now: now() }) };
   },
 };
 
@@ -178,18 +216,29 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     .then(async (result) => respond({ ...result, view: await view() }))
     .catch(async (error) => {
       const problem = error instanceof Problem ? error : new Problem("unexpected");
-      respond({ error: problem.message, code: problem.code, view: await view() });
+      respond({ error: messageFor(problem.code, SERVICES[message.service]?.name ?? "The service"), code: problem.code, view: await view() });
     });
   return true;
 });
 
-api.alarms.onAlarm.addListener(({ name }) => { if ([TIMER, RESUME, RETRY].includes(name)) void sync(true); });
+api.alarms.onAlarm.addListener(({ name }) => {
+  if (name === TIMER) { void syncAll(true); return; }
+  const service = SERVICE_IDS.find((id) => [resumeAlarm(id), retryAlarm(id)].includes(name));
+  if (service) void syncOne(service, true);
+});
 api.runtime.onInstalled.addListener(() => { void setTimer(); });
 api.runtime.onStartup.addListener(() => { void setTimer(); });
 void setTimer(); // Firefox forgets alarms when it closes
-// Said at once, even during a sync or while an earlier problem is being waited out.
+// Said at once, even during a sync or while an earlier problem is being waited out. A service that lost
+// nothing carries on.
 api.permissions.onRemoved.addListener(async () => {
-  await engine.cancel();
-  await state.saveRun({});
-  await sync(true);
+  const settings = await state.settings();
+  if (!settings.base) return;
+  const plekt = await hasPermission(parseAddress(settings.base).pattern);
+  await Promise.all(SERVICE_IDS.map(async (service) => {
+    if (!settings[service].on || (plekt && await hasPermission(sitePattern(settings[service].site)))) return;
+    await engineOf(service).cancel();
+    await state.saveRun(service, {});
+    await syncOne(service, true);
+  }));
 });
