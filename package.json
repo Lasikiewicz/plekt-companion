@@ -21,5 +21,12 @@
   },
   "devDependencies": {
     "web-ext": "^10.10.0"
+  },
+  "overrides": {
+    "css-what": "^8.1.0",
+    "parse5": "^8.1.1",
+    "multimatch": {
+      "minimatch": "^11.0.27"
+    }
   }
 }

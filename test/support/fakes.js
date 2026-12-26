@@ -203,7 +203,11 @@ export async function setUp({ site, prime, server = fakePlekt(), area = fakeStor
   const clock = { now: NOW };
   const granted = { all: true, refused: [] };
   const state = createState(area);
-  const answer = (url, init) => (url.startsWith("https://www.netflix.com") ? site.fetch(url, init) : prime && url.startsWith(prime.address) ? prime.fetch(url, init) : server.fetch(url, init));
+  const primeOrigin = prime ? new URL(prime.address).origin : null;
+  const answer = (url, init) => {
+    const { origin } = new URL(url);
+    return origin === "https://www.netflix.com" ? site.fetch(url, init) : prime && origin === primeOrigin ? prime.fetch(url, init) : server.fetch(url, init);
+  };
   const now = () => clock.now;
   const watching = (watched) => () => { const from = watched.switches; return { count: () => watched.switches - from, stop() {} }; };
   /** A new worker over the same storage, as after the browser stopped the last one. */

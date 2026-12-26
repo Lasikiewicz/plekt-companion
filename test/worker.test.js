@@ -19,7 +19,11 @@ async function startWorker({ area = fakeStorage(), plays = [1, 2].map((id) => fi
     action: { setBadgeText: async ({ text }) => { browser.badge = text; }, setBadgeBackgroundColor: async () => {} },
     webRequest: { onBeforeRequest: event("request"), onBeforeRedirect: event("redirect") },
   };
-  globalThis.fetch = (url, init) => (url.startsWith("https://www.netflix.com") ? site : url.startsWith(prime.address) ? prime : server).fetch(url, init);
+  const primeOrigin = new URL(prime.address).origin;
+  globalThis.fetch = (url, init) => {
+    const { origin } = new URL(url);
+    return (origin === "https://www.netflix.com" ? site : origin === primeOrigin ? prime : server).fetch(url, init);
+  };
   await import(`../src/background/worker.js?copy=${copies += 1}`);
   browser.ask = (type, fields) => new Promise((resolve) => { listeners.message({ type, ...fields }, { id: "madeup", url: `${ORIGIN}options/options.html` }, resolve); });
   browser.settled = async (service) => {
